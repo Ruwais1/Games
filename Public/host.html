@@ -84,6 +84,9 @@
   }
   .unlock-row input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .unlock .unlock-msg { min-height: 1.6em; color: #FF9AA5; }
+  .buy { display: flex; align-items: center; gap: 1rem; margin: .3rem 0; }
+  .buy img { flex: none; width: clamp(110px, 11vw, 160px); aspect-ratio: 1; padding: 6px; border-radius: 8px; background: var(--paper); image-rendering: pixelated; }
+  .buy p { color: var(--mist); }
   .qr-card { justify-self: center; width: 100%; text-align: center; padding: clamp(14px, 1.6vw, 24px); transform: rotate(1.5deg); }
   .qr-card img { display: block; width: 100%; height: auto; border-radius: 4px; image-rendering: pixelated; }
   .qr-card .scan { font-family: var(--display); font-size: clamp(1.3rem, 2vw, 2rem); margin: .5em 0 0; }
@@ -236,6 +239,10 @@
           <h2 class="unlock-title">الكذّاب يحتاج رمز فتح</h2>
           <p>تدفع مرة وحدة، والجهاز يتذكر الرمز.</p>
           <p class="unlock-contact" id="unlock-contact" hidden></p>
+          <div class="buy" id="buy" hidden>
+            <img id="buy-qr" alt="باركود الشراء بالواتساب">
+            <p>للشراء فقط: امسحه بجوالك، ويفتح لك واتساب برسالة جاهزة.</p>
+          </div>
           <div class="unlock-row">
             <input type="text" id="unlock-code" placeholder="XXXX-XXXX-XXXX" aria-label="رمز الفتح" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr" maxlength="20">
             <button class="btn" type="submit">افتح</button>
@@ -678,7 +685,7 @@
     $('#end').hidden = !playing || id === 'final';
     if (playing) {
       $('#game-title').textContent = S.title;
-      $('#round').textContent = S.g.label || `${S.game === 'detective' ? 'القضية' : 'الجولة'} ${fmt(S.g.round)} من ${fmt(S.g.rounds)}`;
+      $('#round').textContent = (S.g.label || `${S.game === 'detective' ? 'القضية' : 'الجولة'} ${fmt(S.g.round)} من ${fmt(S.g.rounds)}`) + (S.g.trial ? ' · تجريبية' : '');
       document.querySelectorAll('[data-next]').forEach((b) => (b.textContent = S.g.round >= S.g.rounds ? 'النتيجة النهائية' : 'الجولة الجاية'));
     }
     (renderers[id] || (() => {}))();
@@ -799,6 +806,7 @@
 
   // ===== Lobby =====
   let builtFor = null;
+  let buyQrLoaded = false;
   function buildLobby() {
     const key = S.selected;
     const gamesBox = $('#games');
@@ -865,10 +873,18 @@
       const note = $('#paywall-note');
       note.hidden = !paid || locked;
       if (paid && pw.unlocked) note.textContent = `✓ ${game.title} مفتوح على هالجهاز.`;
-      else if (paid) note.textContent = `🎁 أول لعبة من ${game.title} علينا، وبعدها تحتاج رمز فتح.`;
+      else if (paid) note.textContent = `🎁 أول لعبة علينا: ${fmt(pw.trialRounds)} جولات تجريبية، والأسئلة كلها برمز فتح.`;
       $('#unlock').hidden = !locked;
       $('#unlock-contact').hidden = !(locked && pw.contact);
       if (locked && pw.contact) $('#unlock-contact').textContent = `للشراء: ${pw.contact}`;
+      if (locked && pw.buy && !buyQrLoaded) {
+        buyQrLoaded = true;
+        fetch('/buy-qr').then((r) => r.json()).then(({ dataUrl }) => {
+          if (!dataUrl) return;
+          $('#buy-qr').src = dataUrl;
+          $('#buy').hidden = false;
+        }).catch(() => { buyQrLoaded = false; });
+      }
       $('#start').textContent = `ابدأ ${game.title}`;
       $('#start').disabled = locked || n < game.minPlayers;
       $('#lobby-count').textContent = n < game.minPlayers

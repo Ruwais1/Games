@@ -88,6 +88,18 @@ app.get('/qr', async (req, res) => {
   }
 });
 
+// QR code on the locked screen: opens WhatsApp to the seller with a ready message
+let buyQr = null;
+app.get('/buy-qr', async (req, res) => {
+  if (!access.enabled() || !access.buyLink) return res.status(404).json({ error: 'no-link' });
+  try {
+    buyQr = buyQr || (await QRCode.toDataURL(access.buyLink, { margin: 1, width: 360, color: { dark: '#1B2A4EFF', light: '#F6E7C8FF' } }));
+    res.json({ dataUrl: buyQr });
+  } catch (e) {
+    res.status(500).json({ error: 'qr' });
+  }
+});
+
 // ===== Rooms: each family gets its own code and its own game =====
 const rooms = new Map(); // code -> room
 
@@ -134,7 +146,9 @@ function snapshot() {
       paid: Object.keys(GAMES).filter(access.isPaid),
       unlocked: session.unlocked,
       trial: !session.trialUsed,
+      trialRounds: GAMES.kaddab.trialRounds,
       contact: access.contact,
+      buy: !!access.buyLink,
     };
   }
   if (session.stage === 'lobby') {
@@ -193,7 +207,7 @@ function broadcast() {
   driveBots();
 }
 
-function startGame() {
+function startGame(extra = {}) {
   const def = GAMES[session.selected];
   for (const [id, p] of session.players) if (!p.connected) session.players.delete(id);
   for (const [t, id] of tokens) if (!session.players.has(id)) tokens.delete(t);
@@ -201,7 +215,7 @@ function startGame() {
     p.score = 0;
     p.botKey = null;
   }
-  game = def.create(ctx, { ...session.settings[def.key] });
+  game = def.create(ctx, { ...session.settings[def.key], ...extra });
   session.stage = 'playing';
   game.start();
 }
@@ -276,7 +290,8 @@ function attach(socket) {
     if (ctx.connected().length < GAMES[session.selected].minPlayers) return;
     if (access.isPaid(session.selected) && !session.unlocked) {
       if (session.trialUsed) return; // locked: the screen shows the code box instead
-      session.trialUsed = true; // the free game starts now
+      session.trialUsed = true; // the free game starts now: the fixed sample questions
+      return startGame({ trial: true });
     }
     startGame();
   });

@@ -8,6 +8,8 @@ const FOOL_POINTS = 1; // for the liar, per player fooled
 const MAX_LIE = 40;
 const used = new Set(); // questions already played, so they don't repeat
 const between = (a, b) => a + Math.floor(Math.random() * (b - a));
+// The free game: always the same few sample questions, one round each
+const SAMPLE = QUESTIONS.map((q, i) => (q.sample ? i : -1)).filter((i) => i >= 0);
 
 // An award goes to the player(s) with the highest non-zero value of one stat
 function awards(stats, defs, exists) {
@@ -31,9 +33,10 @@ const CATEGORIES = [
   { value: 'world', label: 'غرائب العالم' },
 ];
 
-// Pick an unplayed question from the chosen category; start over when the category runs out
+// Pick an unplayed question from the chosen category; start over when the category runs out.
+// Sample questions are only for the free game.
 function pickQuestion(category) {
-  const fits = (i) => category === 'mix' || QUESTIONS[i].c === category;
+  const fits = (i) => !QUESTIONS[i].sample && (category === 'mix' || QUESTIONS[i].c === category);
   let pool = QUESTIONS.map((_, i) => i).filter((i) => fits(i) && !used.has(i));
   if (!pool.length) {
     for (let i = 0; i < QUESTIONS.length; i++) if (fits(i)) used.delete(i);
@@ -50,6 +53,7 @@ module.exports = {
   tagline: 'اكتب كذبة تمشي عليهم، واكشف الصح من بين كذباتهم.',
   minPlayers: 2,
   winnerTitle: 'أكبر كذّاب',
+  trialRounds: SAMPLE.length,
   settings: [
     { key: 'category', label: 'نوع الأسئلة', default: 'mix', options: CATEGORIES },
     { key: 'rounds', label: 'عدد الجولات', default: 5, options: options([3, 5, 7, 10], ar) },
@@ -58,6 +62,9 @@ module.exports = {
   ],
 
   create(ctx, cfg) {
+    // Free game: the sample questions in a random order, whatever the settings say
+    const trial = cfg.trial ? shuffle([...SAMPLE]) : null;
+    if (trial) cfg = { ...cfg, rounds: trial.length };
     const st = { phase: 'writing', round: 0, question: null, lies: new Map(), options: [], votes: new Map(), gains: {}, bestLie: null };
     // Per-player stats for the end-of-game awards
     const stats = new Map();
@@ -78,7 +85,7 @@ module.exports = {
 
     function nextRound() {
       st.round++;
-      st.question = pickQuestion(cfg.category);
+      st.question = trial ? QUESTIONS[trial[st.round - 1]] : pickQuestion(cfg.category);
       st.lies.clear();
       st.votes.clear();
       st.options = [];
@@ -158,6 +165,7 @@ module.exports = {
           phase: st.phase,
           round: st.round,
           rounds: cfg.rounds,
+          trial: !!trial,
           remaining: clock.remaining(),
           duration: clock.duration,
           maxLie: MAX_LIE,

@@ -46,6 +46,14 @@ function sign(id) {
 }
 
 const format = (raw) => raw.match(/.{1,4}/g).join('-');
+
+// A Saudi mobile number inside PAY_CONTACT becomes a WhatsApp link with a ready message,
+// shown as a QR code on the locked screen. Any other contact text just shows as text.
+function buyLink(contact) {
+  const d = contact.replace(/[٠-٩]/g, (x) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).replace(/\D/g, '');
+  const m = d.match(/^(?:00966|966|0)?(5\d{8})$/);
+  return m ? `https://wa.me/966${m[1]}?text=${encodeURIComponent('هلا، أبي رمز فتح الكذّاب')}` : null;
+}
 const BLOCKED = new Set(env('BLOCKED_CODES').split(',').map(clean).filter(Boolean));
 
 function makeCode() {
@@ -96,6 +104,7 @@ module.exports = {
   adminReady: () => !!SECRET && !!ADMIN_PASSWORD,
   isPaid: (game) => !!SECRET && PAID_GAMES.has(game),
   contact: CONTACT,
+  buyLink: buyLink(CONTACT),
   makeCode,
   checkCode,
   adminOk,
