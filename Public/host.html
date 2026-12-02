@@ -63,6 +63,13 @@
   .game-card .wordmark { color: var(--accent-ink); font-size: clamp(2rem, 3.4vw, 3.3rem); }
   .game-tag { font-size: clamp(1rem, 1.35vw, 1.3rem); line-height: 1.5; }
   .game-meta { font-size: clamp(.9rem, 1.1vw, 1.05rem); color: var(--ink-soft); }
+  /* كيف تلعب: خطوات بأيقونات تحت بطاقات الألعاب */
+  .howto { list-style: none; margin: 0 0 clamp(18px, 2.2vw, 30px); padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: clamp(10px, 1.4vw, 20px); counter-reset: step; }
+  .howto li { counter-increment: step; position: relative; background: var(--night-2); border-radius: 14px; padding: 1em 1.1em .9em; display: flex; flex-direction: column; gap: .2em; }
+  .howto li::before { content: counter(step, arabic-indic); position: absolute; top: .6em; inset-inline-end: .8em; font-family: var(--display); font-size: clamp(1.3rem, 1.8vw, 1.8rem); color: var(--night-3); }
+  .howto .howto-icon { font-size: clamp(1.8rem, 2.6vw, 2.6rem); line-height: 1.2; }
+  .howto b { font-family: var(--display); font-weight: 400; font-size: clamp(1.25rem, 1.8vw, 1.75rem); color: var(--accent); }
+  .howto span:last-child { color: var(--paper); font-size: clamp(.95rem, 1.2vw, 1.15rem); line-height: 1.55; }
   .settings { display: flex; flex-direction: column; gap: .65rem; margin-bottom: clamp(16px, 2vw, 28px); }
   .setting { display: grid; grid-template-columns: minmax(140px, 230px) 1fr; align-items: center; gap: .9rem; }
   .setting-label { color: var(--mist); font-size: clamp(.95rem, 1.25vw, 1.2rem); }
@@ -223,6 +230,7 @@
       <div>
         <h1 class="lobby-title">وش نلعب؟</h1>
         <div class="games" id="games"></div>
+        <ol class="howto" id="howto" hidden></ol>
         <div class="settings" id="settings"></div>
         <div class="players-row">
           <span class="label">داخلين:</span>
@@ -810,7 +818,12 @@
   function buildLobby() {
     const key = S.selected;
     const gamesBox = $('#games');
-    if (!gamesBox.children.length) {
+    // The list changes when a code unlocks the bonus games, so rebuild on any change
+    const keys = S.games.map((g) => g.key).join();
+    if (gamesBox.dataset.keys !== keys) {
+      gamesBox.dataset.keys = keys;
+      gamesBox.replaceChildren();
+      builtFor = null;
       for (const g of S.games) {
         const b = el('button', 'card game-card');
         b.dataset.game = g.key;
@@ -853,6 +866,17 @@
       buildLobby();
       const game = S.games.find((g) => g.key === S.selected);
       for (const b of $('#games').children) b.setAttribute('aria-pressed', String(b.dataset.game === S.selected));
+      // How to play the selected game, as icon steps
+      const howto = $('#howto');
+      howto.hidden = !game.howTo;
+      if (game.howTo && howto.dataset.game !== game.key) {
+        howto.dataset.game = game.key;
+        howto.replaceChildren(...game.howTo.map((step) => {
+          const li = el('li');
+          li.append(el('span', 'howto-icon', step.icon), el('b', null, step.title), el('span', null, step.text));
+          return li;
+        }));
+      }
       for (const b of $('#settings').querySelectorAll('button')) {
         const s = game.settings.find((x) => x.key === b.dataset.key);
         b.setAttribute('aria-checked', String(s.options[b.dataset.index].value === game.values[s.key]));
@@ -872,7 +896,8 @@
       const locked = paid && !pw.unlocked && !pw.trial;
       const note = $('#paywall-note');
       note.hidden = !paid || locked;
-      if (paid && pw.unlocked) note.textContent = `✓ ${game.title} مفتوح على هالجهاز.`;
+      const gifts = S.games.length - 1;
+      if (paid && pw.unlocked) note.textContent = `✓ ${game.title} مفتوح على هالجهاز${gifts > 2 ? `، ومعه ${fmt(gifts)} ألعاب هدية` : ''}.`;
       else if (paid) note.textContent = `🎁 أول لعبة علينا: ${fmt(pw.trialRounds)} جولات تجريبية، والأسئلة كلها برمز فتح.`;
       $('#unlock').hidden = !locked;
       $('#unlock-contact').hidden = !(locked && pw.contact);

@@ -134,6 +134,9 @@ const ctx = {
   broadcast: () => broadcast(),
 };
 
+// With payments on, a locked screen sees only the paid game; the others come free with a code
+const visible = (g) => !access.enabled() || session.unlocked || access.isPaid(g.key);
+
 function snapshot() {
   const s = {
     stage: session.stage,
@@ -152,10 +155,11 @@ function snapshot() {
     };
   }
   if (session.stage === 'lobby') {
-    s.games = Object.values(GAMES).map((g) => ({
+    s.games = Object.values(GAMES).filter(visible).map((g) => ({
       key: g.key,
       title: g.title,
       tagline: g.tagline,
+      howTo: g.howTo || null,
       minPlayers: g.minPlayers,
       maxPlayers: MAX_PLAYERS,
       settings: g.settings,
@@ -259,7 +263,7 @@ function attach(socket) {
   });
 
   socket.on('host:select', (key) => {
-    if (!isHost() || session.stage !== 'lobby' || !GAMES[key]) return;
+    if (!isHost() || session.stage !== 'lobby' || !GAMES[key] || !visible(GAMES[key])) return;
     session.selected = key;
     broadcast();
   });
@@ -286,7 +290,7 @@ function attach(socket) {
   });
 
   socket.on('host:start', () => {
-    if (!isHost() || session.stage !== 'lobby') return;
+    if (!isHost() || session.stage !== 'lobby' || !visible(GAMES[session.selected])) return;
     if (ctx.connected().length < GAMES[session.selected].minPlayers) return;
     if (access.isPaid(session.selected) && !session.unlocked) {
       if (session.trialUsed) return; // locked: the screen shows the code box instead

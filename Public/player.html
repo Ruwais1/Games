@@ -36,6 +36,20 @@
   }
   input[type=text]:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .err { color: #FF9AA5; min-height: 1.6em; }
+
+  /* Main link with no room: two big choices */
+  .choose { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+  .choice { border: 0; font: inherit; text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: .15em; text-align: center; padding: 1.1em 1em; }
+  .choice:active { transform: scale(.98); }
+  .choice-icon { font-size: 2.2rem; line-height: 1.2; }
+  .choice b { font-family: var(--display); font-weight: 400; font-size: 1.6rem; color: var(--accent-ink); }
+  .choice span:last-child { color: var(--ink-soft); }
+
+  /* How to play, while waiting in the lobby */
+  .howto-mini { list-style: none; margin: 4px 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 8px; text-align: start; }
+  .howto-mini li { display: flex; align-items: flex-start; gap: .7em; background: var(--night-2); border-radius: 12px; padding: .7em .9em; line-height: 1.55; }
+  .howto-mini .i { font-size: 1.5rem; line-height: 1.2; }
+  .howto-mini b { color: var(--accent); }
   .counter { color: var(--mist); font-size: .9rem; text-align: start; }
 
   .opts { display: flex; flex-direction: column; gap: 16px; padding: 4px 4px 0; }
@@ -106,7 +120,20 @@
   <!-- Join -->
   <section id="s-join" class="center">
     <h1 class="wordmark big">ألعاب السهرة</h1>
-    <p class="muted">اكتب اسمك وادخل.</p>
+    <!-- Someone who opened the main link without a room: host or player? -->
+    <div class="choose" id="choose" hidden>
+      <a class="card choice" href="/host">
+        <span class="choice-icon">🖥️</span>
+        <b>أنا بفتح الشاشة</b>
+        <span>على اللابتوب أو التلفزيون، والكل يلعب من جواله.</span>
+      </a>
+      <button class="card choice" id="as-player" type="button">
+        <span class="choice-icon">📱</span>
+        <b>أنا لاعب</b>
+        <span>معي رمز الغرفة اللي على الشاشة.</span>
+      </button>
+    </div>
+    <p class="muted" id="join-hint">اكتب اسمك وادخل.</p>
     <form id="join-form">
       <input type="text" id="room" inputmode="numeric" maxlength="4" placeholder="رمز الغرفة" aria-label="رمز الغرفة" hidden>
       <input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="اسمك" aria-label="اسمك">
@@ -121,6 +148,7 @@
     <h2 class="q" id="hello"></h2>
     <p class="muted">اللعبة المختارة:</p>
     <p class="game-name" id="lobby-game"></p>
+    <ol class="howto-mini" id="lobby-howto" hidden></ol>
     <p class="muted">انتظر لين يبدؤونها من الشاشة.</p>
     <p class="muted" id="lobby-count"></p>
     <button class="linkish" id="rename">غيّر اسمي</button>
@@ -412,13 +440,19 @@
   document.addEventListener('visibilitychange', () => { if (joined && document.visibilityState === 'visible') keepAwake(); });
 
   // ----- Join -----
+  let asPlayer = false; // tapped "أنا لاعب" on the main link
   function showJoin(error, canRetry) {
     joined = false;
     show('s-join');
+    // No room yet and nothing went wrong: ask first whether this is the screen or a player
+    const choosing = !roomCode && !asPlayer && !error && !canRetry && !renaming;
+    $('#choose').hidden = !choosing;
+    $('#join-hint').hidden = choosing;
+    $('#join-hint').textContent = roomCode ? 'اكتب اسمك وادخل.' : 'اكتب رمز الغرفة اللي على الشاشة، واسمك.';
     $('#join-err').textContent = error || '';
     $('#room').hidden = !!roomCode;
     $('#retry').hidden = !canRetry;
-    $('#join-form').hidden = !!canRetry;
+    $('#join-form').hidden = choosing || !!canRetry;
     if (!$('#name').value) $('#name').value = load('kd_name') || '';
   }
 
@@ -443,9 +477,11 @@
     const code = $('#room').value.trim();
     if (!code) { $('#join-err').textContent = 'اكتب رمز الغرفة اللي على الشاشة.'; return; }
     store('kd_name', name);
+    asPlayer = true;
     enterRoom(code);
   };
   $('#retry').onclick = () => join(load('kd_name') || '');
+  $('#as-player').onclick = () => { asPlayer = true; showJoin(); $('#room').focus(); };
   $('#rename').onclick = () => { renaming = true; $('#name').value = S?.me?.name || ''; showJoin(); };
 
   const act = (data, errEl, done) => socket.emit('player:action', data, (res) => {
@@ -495,14 +531,16 @@
 
   // ----- Connection -----
   // Room code from the QR link, or the last room this phone joined
-  let roomCode = new URLSearchParams(location.search).get('room') || load('kd_room');
+  const urlRoom = new URLSearchParams(location.search).get('room');
+  let roomCode = urlRoom || load('kd_room');
 
   function enterRoom(code) {
     socket.emit('room:join', code, (res) => {
       if (res.error) {
         roomCode = null;
         store('kd_room', null);
-        return showJoin(res.error);
+        // An old room remembered from another night just ended: go back to the two choices quietly
+        return showJoin(code === urlRoom || asPlayer ? res.error : null);
       }
       roomCode = code;
       store('kd_room', code);
@@ -542,6 +580,19 @@
       const game = S.games.find((g) => g.key === S.selected);
       $('#hello').textContent = `أهلًا ${me.name}`;
       $('#lobby-game').textContent = game ? game.title : '';
+      // How to play the chosen game, to read while waiting
+      const steps = $('#lobby-howto');
+      steps.hidden = !(game && game.howTo);
+      if (game && game.howTo && steps.dataset.game !== game.key) {
+        steps.dataset.game = game.key;
+        steps.replaceChildren(...game.howTo.map((s) => {
+          const li = el('li');
+          const t = el('span');
+          t.append(el('b', null, s.title + ': '), document.createTextNode(s.text));
+          li.append(el('span', 'i', s.icon), t);
+          return li;
+        }));
+      }
       $('#lobby-count').textContent = `داخلين الحين: ${fmt(S.players.filter((p) => p.connected).length)}`;
       show('s-lobby');
       return tick();

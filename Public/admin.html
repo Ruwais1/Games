@@ -68,8 +68,9 @@
   };
   $('#password').value = store.get('adminPassword') || '';
 
+  // The buyer gets the screen link with the code, so nobody has to guess which link is which
   const message = (code) =>
-    `هلا! هذا رمز فتح الكذّاب:\n${code}\n\nافتح الشاشة، اختر الكذّاب، واكتب الرمز تحت زر البدء. الجهاز يتذكره بعدها.\nالرمز لك أنت، لا تنشره 🙏`;
+    `هلا! هذا رمز فتح الكذّاب:\n${code}\n\n١. افتح هالرابط على اللابتوب أو التلفزيون:\n${location.origin}/host\n٢. اختر الكذّاب، واكتب الرمز تحت زر البدء.\n\nالجهاز يتذكر الرمز بعدها، ومعه ألعاب ثانية هدية 🎁\nالرمز لك أنت، لا تنشره 🙏`;
 
   $('#make').onsubmit = async (e) => {
     e.preventDefault();

@@ -54,6 +54,12 @@ module.exports = {
   minPlayers: 2,
   winnerTitle: 'أكبر كذّاب',
   trialRounds: SAMPLE.length,
+  // How to play, shown before the game on the big screen and on the phones
+  howTo: [
+    { icon: '✍️', title: 'اكتب كذبة', text: 'يطلع سؤال غريب، وكل واحد يكتب من جواله جواب كذب يمشي عليهم.' },
+    { icon: '🕵️', title: 'اكشف الصح', text: 'تطلع الكذبات كلها مع الجواب الصح، وكل واحد يختار اللي يحسبه صح.' },
+    { icon: '🏆', title: 'اجمع النقاط', text: `${TRUTH_POINTS === 2 ? 'نقطتين' : TRUTH_POINTS + ' نقاط'} لو كشفت الصح، و${FOOL_POINTS === 1 ? 'نقطة' : FOOL_POINTS + ' نقاط'} عن كل واحد صدّق كذبتك.` },
+  ],
   settings: [
     { key: 'category', label: 'نوع الأسئلة', default: 'mix', options: CATEGORIES },
     { key: 'rounds', label: 'عدد الجولات', default: 5, options: options([3, 5, 7, 10], ar) },
