@@ -383,6 +383,9 @@ setInterval(() => {
 server.listen(PORT, () => {
   const ip = lanAddress();
   console.log(`الألعاب شغالة على المنفذ ${PORT}`);
+  // Shows up in Render's logs: which payment settings the server found (never their values)
+  if (!access.enabled()) console.log('  الدفع: مو مفعّل، كل الألعاب مجانية');
+  else console.log(`  الدفع: مفعّل. كلمة مرور صفحة الأدمن: ${access.adminReady() ? 'موجودة' : 'ناقصة'}`);
   console.log(`  الشاشة:   http://localhost:${PORT}/host`);
   if (ip) console.log(`  الجوالات: http://${ip}:${PORT}/  (لازم نفس الواي فاي)`);
 });

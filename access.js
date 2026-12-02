@@ -10,10 +10,19 @@
 //   BLOCKED_CODES   codes to switch off (a code that leaked), separated by commas.
 const crypto = require('crypto');
 
-const SECRET = process.env.UNLOCK_SECRET || '';
+// Read a setting even if its name was typed with other letter case, spaces or a moved underscore:
+// on a phone in Arabic mode the underscore jumps around while typing, so ADMINPASSWORD works too
+function env(name) {
+  if (process.env[name] != null) return process.env[name];
+  const key = (k) => k.replace(/[^a-z]/gi, '').toUpperCase();
+  const found = Object.keys(process.env).find((k) => key(k) === key(name));
+  return found ? process.env[found] : '';
+}
+
+const SECRET = env('UNLOCK_SECRET');
 // Spaces around a value pasted into Render's settings are a common slip, so ignore them
-const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
-const CONTACT = (process.env.PAY_CONTACT || '').trim();
+const ADMIN_PASSWORD = env('ADMIN_PASSWORD').trim();
+const CONTACT = env('PAY_CONTACT').trim();
 const PAID_GAMES = new Set(['kaddab']); // each host device gets one free game of these
 
 // 32 letters and digits without 0, O, 1 and I, so a code read out loud can't be mistyped
@@ -37,7 +46,7 @@ function sign(id) {
 }
 
 const format = (raw) => raw.match(/.{1,4}/g).join('-');
-const BLOCKED = new Set((process.env.BLOCKED_CODES || '').split(',').map(clean).filter(Boolean));
+const BLOCKED = new Set(env('BLOCKED_CODES').split(',').map(clean).filter(Boolean));
 
 function makeCode() {
   let id = '';
