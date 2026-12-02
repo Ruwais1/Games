@@ -39,6 +39,7 @@ app.use(express.static(PUBLIC, { index: false }));
 // Secret page: the owner makes a new unlock code for each buyer
 app.post('/admin/code', express.json({ limit: '1kb' }), (req, res) => {
   if (!access.enabled()) return res.status(503).json({ error: 'الدفع مو مفعّل: أضف UNLOCK_SECRET و ADMIN_PASSWORD في إعدادات السيرفر.' });
+  if (!access.adminReady()) return res.status(503).json({ error: 'السيرفر ما لقى ADMIN_PASSWORD. تأكد من اسمه في Render حرف حرف، واحفظ، وانتظر النشر يخلص.' });
   if (access.adminTries.blocked(req.ip)) return res.status(429).json({ error: 'محاولات كثيرة. جرّب بعد ربع ساعة.' });
   if (!access.adminOk(req.body && req.body.password)) {
     access.adminTries.fail(req.ip);

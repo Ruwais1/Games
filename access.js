@@ -11,7 +11,8 @@
 const crypto = require('crypto');
 
 const SECRET = process.env.UNLOCK_SECRET || '';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+// Spaces around a value pasted into Render's settings are a common slip, so ignore them
+const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 const CONTACT = (process.env.PAY_CONTACT || '').trim();
 const PAID_GAMES = new Set(['kaddab']); // each host device gets one free game of these
 
@@ -59,7 +60,7 @@ function checkCode(input) {
 function adminOk(password) {
   if (!SECRET || !ADMIN_PASSWORD || typeof password !== 'string') return false;
   const hash = (s) => crypto.createHash('sha256').update(s).digest();
-  return crypto.timingSafeEqual(hash(password), hash(ADMIN_PASSWORD));
+  return crypto.timingSafeEqual(hash(password.trim()), hash(ADMIN_PASSWORD));
 }
 
 // Wrong tries per address, so nobody can sit and guess codes or the admin password
@@ -83,6 +84,7 @@ function limiter(max, minutes) {
 
 module.exports = {
   enabled: () => !!SECRET,
+  adminReady: () => !!SECRET && !!ADMIN_PASSWORD,
   isPaid: (game) => !!SECRET && PAID_GAMES.has(game),
   contact: CONTACT,
   makeCode,
