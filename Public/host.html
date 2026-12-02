@@ -71,6 +71,19 @@
   .players-row .label { color: var(--mist); }
   .start-row { display: flex; align-items: center; flex-wrap: wrap; gap: 1.2rem; }
   .count { margin: 0; color: var(--mist); font-size: clamp(1rem, 1.35vw, 1.3rem); }
+  /* الدفع: ملاحظة اللعبة المجانية، وخانة رمز الفتح */
+  .paywall-note { margin: 1rem 0 0; color: var(--mist); font-size: clamp(1rem, 1.35vw, 1.3rem); }
+  .unlock { margin-top: 1.2rem; max-width: 600px; display: flex; flex-direction: column; gap: .5rem; }
+  .unlock-title { font-family: var(--display); font-size: clamp(1.6rem, 2.4vw, 2.3rem); line-height: 1.3; color: var(--accent); margin: 0; }
+  .unlock p { margin: 0; font-size: clamp(1rem, 1.35vw, 1.3rem); }
+  .unlock-contact { font-weight: 600; }
+  .unlock-row { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-top: .3rem; }
+  .unlock-row input {
+    flex: 1 1 240px; min-width: 0; font: inherit; font-size: clamp(1.15rem, 1.6vw, 1.5rem); letter-spacing: .08em; text-align: center;
+    padding: .55em .9em; border-radius: 12px; border: 3px solid var(--paper-2); background: var(--paper); color: var(--ink);
+  }
+  .unlock-row input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .unlock .unlock-msg { min-height: 1.6em; color: #FF9AA5; }
   .qr-card { justify-self: center; width: 100%; text-align: center; padding: clamp(14px, 1.6vw, 24px); transform: rotate(1.5deg); }
   .qr-card img { display: block; width: 100%; height: auto; border-radius: 4px; image-rendering: pixelated; }
   .qr-card .scan { font-family: var(--display); font-size: clamp(1.3rem, 2vw, 2rem); margin: .5em 0 0; }
@@ -218,6 +231,17 @@
           <button class="btn" id="start" disabled>ابدأ</button>
           <p class="count" id="lobby-count"></p>
         </div>
+        <p class="paywall-note" id="paywall-note" hidden></p>
+        <form class="unlock" id="unlock" hidden>
+          <h2 class="unlock-title">الكذّاب يحتاج رمز فتح</h2>
+          <p>تدفع مرة وحدة، والجهاز يتذكر الرمز.</p>
+          <p class="unlock-contact" id="unlock-contact" hidden></p>
+          <div class="unlock-row">
+            <input type="text" id="unlock-code" placeholder="XXXX-XXXX-XXXX" aria-label="رمز الفتح" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr" maxlength="20">
+            <button class="btn" type="submit">افتح</button>
+          </div>
+          <p class="unlock-msg" id="unlock-msg" role="status"></p>
+        </form>
       </div>
       <div class="card qr-card">
         <img id="qr" alt="باركود الدخول">
@@ -458,6 +482,12 @@
     return e;
   };
   const list = (names) => names.join('، ');
+  // Browser storage can be blocked (private mode): never let that break the screen
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
+    del: (k) => { try { localStorage.removeItem(k); } catch (e) {} },
+  };
   // Arabic counting: 1 نقطة وحدة, 2 نقطتين, 3-10 نقاط, 11+ نقطة
   const pts = (n) => (n === 0 ? 'صفر' : n === 1 ? 'نقطة وحدة' : n === 2 ? 'نقطتين' : n <= 10 ? `${fmt(n)} نقاط` : `${fmt(n)} نقطة`);
   const times = (n) => (n === 1 ? 'مرة وحدة' : n === 2 ? 'مرتين' : n <= 10 ? `${fmt(n)} مرات` : `${fmt(n)} مرة`);
@@ -550,12 +580,16 @@
       history.replaceState(null, '', `/host?room=${code}`);
       $('#room-code').textContent = code;
       loadQr();
-      socket.emit('host:hello');
+      socket.emit('host:hello', { trialUsed: store.get('kaddabTrial') === 'used' });
+      // Bring back the unlock code this screen saved; forget it only if the server says it's not valid
+      const saved = store.get('unlockCode');
+      if (saved) socket.emit('host:unlock', saved, (r) => { if (r && r.bad) store.del('unlockCode'); });
     });
   });
   socket.on('disconnect', () => { $('#offline').hidden = false; });
   socket.on('state', (s) => {
     S = s;
+    if (s.paywall && !s.paywall.trial) store.set('kaddabTrial', 'used');
     deadline = s.g && s.g.remaining ? Date.now() + s.g.remaining : 0;
     render();
   });
@@ -566,6 +600,24 @@
   }).catch(() => { $('#qr-url').textContent = 'تعذّر إنشاء الباركود'; });
 
   $('#start').onclick = () => socket.emit('host:start');
+  $('#unlock').onsubmit = (e) => {
+    e.preventDefault();
+    const msg = $('#unlock-msg');
+    const code = $('#unlock-code').value.trim();
+    if (!code) {
+      msg.textContent = 'اكتب الرمز أول.';
+      return;
+    }
+    msg.textContent = 'لحظة...';
+    socket.emit('host:unlock', code, (r) => {
+      if (r && r.ok) {
+        if (r.code) store.set('unlockCode', r.code);
+        $('#unlock-code').value = '';
+        msg.textContent = '';
+        sfx.chime();
+      } else msg.textContent = (r && r.error) || 'صار خطأ، جرّب مرة ثانية.';
+    });
+  };
   $('#add-bot').onclick = () => socket.emit('host:addBot');
   $('#da-next').onclick = () => socket.emit('host:action', 'next');
   $('#ds-next').onclick = () => socket.emit('host:action', 'next');
@@ -806,8 +858,19 @@
       $('#clear-bots').hidden = !S.players.some((p) => p.bot);
       if (n > lastCount) sfx.pop();
       lastCount = n;
+      // Paid game: one free game per screen, then it needs an unlock code
+      const pw = S.paywall;
+      const paid = !!pw && pw.paid.includes(S.selected);
+      const locked = paid && !pw.unlocked && !pw.trial;
+      const note = $('#paywall-note');
+      note.hidden = !paid || locked;
+      if (paid && pw.unlocked) note.textContent = `✓ ${game.title} مفتوح على هالجهاز.`;
+      else if (paid) note.textContent = `🎁 أول لعبة من ${game.title} علينا، وبعدها تحتاج رمز فتح.`;
+      $('#unlock').hidden = !locked;
+      $('#unlock-contact').hidden = !(locked && pw.contact);
+      if (locked && pw.contact) $('#unlock-contact').textContent = `للشراء: ${pw.contact}`;
       $('#start').textContent = `ابدأ ${game.title}`;
-      $('#start').disabled = n < game.minPlayers;
+      $('#start').disabled = locked || n < game.minPlayers;
       $('#lobby-count').textContent = n < game.minPlayers
         ? `«${game.title}» تحتاج ${fmt(game.minPlayers)} لاعبين على الأقل.`
         : `${fmt(n)} جاهزين.`;

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1B2A4E">
+<meta name="robots" content="noindex">
+<title>رموز الفتح</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&family=Lalezar&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  main {
+    max-width: 520px; min-height: 100svh; margin: 0 auto;
+    padding: calc(20px + env(safe-area-inset-top, 0px)) 18px calc(28px + env(safe-area-inset-bottom, 0px));
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  h1 { font-family: var(--display); font-weight: 400; font-size: 2.2rem; color: var(--accent); margin: 0; line-height: 1.3; }
+  p { margin: 0; }
+  .muted { color: var(--mist); }
+  form { display: flex; flex-direction: column; gap: 12px; }
+  label { color: var(--mist); }
+  input {
+    font: inherit; font-size: 1.15rem; width: 100%; padding: .7em 1em; border-radius: 12px;
+    border: 3px solid var(--paper-2); background: var(--paper); color: var(--ink);
+  }
+  input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .err { color: #FF9AA5; min-height: 1.6em; }
+  .result { display: flex; flex-direction: column; gap: 12px; text-align: center; }
+  .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: clamp(1.6rem, 8vw, 2.2rem); font-weight: 600; letter-spacing: .06em; direction: ltr; margin: .2em 0; }
+  .row { display: grid; gap: 10px; }
+  .row .btn-quiet, .row .btn { width: 100%; text-align: center; text-decoration: none; }
+  .row .btn { font-size: 1.2rem; }
+  .row .btn-quiet { color: var(--ink); border-color: var(--paper-2); }
+  .tip { font-size: .95rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>رموز الفتح</h1>
+  <p class="muted">كل مشتري ياخذ رمز خاص فيه. أرسله من محادثته نفسها، عشان لو انتشر تعرف مصدره.</p>
+
+  <form id="make">
+    <label for="password">كلمة المرور</label>
+    <input type="password" id="password" autocomplete="current-password" required>
+    <button class="btn" type="submit">رمز جديد</button>
+    <p class="err" id="err" role="status"></p>
+  </form>
+
+  <div class="card result" id="result" hidden>
+    <p>الرمز الجديد:</p>
+    <p class="code" id="code"></p>
+    <div class="row">
+      <a class="btn" id="whatsapp" target="_blank" rel="noopener">أرسله بواتساب</a>
+      <button class="btn-quiet" id="copy" type="button">انسخ الرسالة</button>
+    </div>
+    <p class="tip" id="copied" role="status"></p>
+  </div>
+</main>
+<script>
+  const $ = (s) => document.querySelector(s);
+  // The phone remembers the password, so next time it's one tap
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
+  };
+  $('#password').value = store.get('adminPassword') || '';
+
+  const message = (code) =>
+    `هلا! هذا رمز فتح الكذّاب:\n${code}\n\nافتح الشاشة، اختر الكذّاب، واكتب الرمز تحت زر البدء. الجهاز يتذكره بعدها.\nالرمز لك أنت، لا تنشره 🙏`;
+
+  $('#make').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.submitter || $('#make .btn');
+    btn.disabled = true;
+    $('#err').textContent = '';
+    try {
+      const res = await fetch('/admin/code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: $('#password').value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.code) throw new Error(data.error || 'صار خطأ، جرّب مرة ثانية.');
+      store.set('adminPassword', $('#password').value);
+      $('#code').textContent = data.code;
+      $('#whatsapp').href = 'https://wa.me/?text=' + encodeURIComponent(message(data.code));
+      $('#copied').textContent = '';
+      $('#result').hidden = false;
+    } catch (err) {
+      $('#err').textContent = err.message === 'Failed to fetch' ? 'ما قدرنا نوصل للسيرفر. تأكد من النت.' : err.message;
+      $('#result').hidden = true;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  $('#copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(message($('#code').textContent));
+      $('#copied').textContent = '✓ انسخت الرسالة.';
+    } catch (e) {
+      $('#copied').textContent = 'ما قدرنا ننسخ. اضغط على الرمز مطوّلًا وانسخه.';
+    }
+  };
+</script>
+</body>
+</html>

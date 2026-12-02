@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const { normalize, cleanText } = require('./util');
+const access = require('./access');
 
 // الألعاب المتوفرة. لإضافة لعبة جديدة: سوِّ ملف لها بنفس الشكل وأضفها هنا
 const GAMES = {
@@ -27,9 +28,30 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
+// Render sits in front of the server, so the visitor's address comes in a header
+app.set('trust proxy', 1);
+
 app.get('/', (req, res) => res.sendFile(path.join(PUBLIC, 'player.html')));
 app.get('/host', (req, res) => res.sendFile(path.join(PUBLIC, 'host.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(PUBLIC, 'admin.html')));
 app.use(express.static(PUBLIC, { index: false }));
+
+// Secret page: the owner makes a new unlock code for each buyer
+app.post('/admin/code', express.json({ limit: '1kb' }), (req, res) => {
+  if (!access.enabled()) return res.status(503).json({ error: 'الدفع مو مفعّل: أضف UNLOCK_SECRET و ADMIN_PASSWORD في إعدادات السيرفر.' });
+  if (access.adminTries.blocked(req.ip)) return res.status(429).json({ error: 'محاولات كثيرة. جرّب بعد ربع ساعة.' });
+  if (!access.adminOk(req.body && req.body.password)) {
+    access.adminTries.fail(req.ip);
+    return res.status(401).json({ error: 'كلمة المرور غلط.' });
+  }
+  res.json({ code: access.makeCode() });
+});
+
+// The visitor's address behind Render's proxy, for limiting wrong code tries
+function clientIp(socket) {
+  const fwd = socket.handshake.headers['x-forwarded-for'];
+  return (fwd ? String(fwd).split(',')[0] : socket.handshake.address || '').trim();
+}
 
 function lanAddress() {
   for (const list of Object.values(os.networkInterfaces())) {
@@ -86,6 +108,8 @@ const session = {
   selected: 'kaddab',
   settings: Object.fromEntries(Object.entries(GAMES).map(([k, g]) => [k, defaults(g.settings)])),
   players: new Map(), // id -> { id, name, score, connected, socketId }
+  unlocked: false, // a valid unlock code was entered on this screen
+  trialUsed: false, // this screen already played its free paid game
 };
 const tokens = new Map(); // رمز سري محفوظ في الجوال -> playerId
 let game = null; // اللعبة الشغالة الحين
@@ -104,6 +128,14 @@ function snapshot() {
     maxName: MAX_NAME,
     players: ctx.players().map((p) => ({ id: p.id, name: p.name, score: p.score, connected: p.connected, bot: !!p.bot })),
   };
+  if (access.enabled()) {
+    s.paywall = {
+      paid: Object.keys(GAMES).filter(access.isPaid),
+      unlocked: session.unlocked,
+      trial: !session.trialUsed,
+      contact: access.contact,
+    };
+  }
   if (session.stage === 'lobby') {
     s.games = Object.values(GAMES).map((g) => ({
       key: g.key,
@@ -187,9 +219,28 @@ function attach(socket) {
   const me = () => session.players.get(socket.data.playerId);
 
   // ----- الشاشة -----
-  socket.on('host:hello', () => {
+  // The screen says whether this device already used its free game
+  socket.on('host:hello', (data) => {
     socket.join(hostsRoom);
+    if (data && data.trialUsed) session.trialUsed = true;
     socket.emit('state', snapshot());
+  });
+
+  // A code typed on the screen, or the one it remembered from last time
+  socket.on('host:unlock', (code, cb) => {
+    const reply = ack(cb);
+    if (!isHost()) return reply({ error: 'حدّث الصفحة وجرّب مرة ثانية.' });
+    if (!access.enabled() || session.unlocked) return reply({ ok: true });
+    const ip = clientIp(socket);
+    if (access.codeTries.blocked(ip)) return reply({ error: 'محاولات كثيرة. جرّب بعد ربع ساعة.' });
+    const valid = access.checkCode(code);
+    if (!valid) {
+      access.codeTries.fail(ip);
+      return reply({ error: 'الرمز غلط. تأكد منه وجرّب مرة ثانية.', bad: true });
+    }
+    session.unlocked = true;
+    reply({ ok: true, code: valid });
+    broadcast();
   });
 
   socket.on('host:select', (key) => {
@@ -222,6 +273,10 @@ function attach(socket) {
   socket.on('host:start', () => {
     if (!isHost() || session.stage !== 'lobby') return;
     if (ctx.connected().length < GAMES[session.selected].minPlayers) return;
+    if (access.isPaid(session.selected) && !session.unlocked) {
+      if (session.trialUsed) return; // locked: the screen shows the code box instead
+      session.trialUsed = true; // the free game starts now
+    }
     startGame();
   });
 

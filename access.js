@@ -1,0 +1,93 @@
+'use strict';
+// Paid access: one-time unlock codes for Al-Kaddab.
+// A code is signed with UNLOCK_SECRET, so the server can check it without a database.
+// Until UNLOCK_SECRET is set on the server, every game stays free.
+//
+// Settings (environment variables on Render):
+//   UNLOCK_SECRET   long random text that signs the codes. NEVER change it: every sold code would stop working.
+//   ADMIN_PASSWORD  password for the /admin page that makes new codes.
+//   PAY_CONTACT     what buyers see on the locked screen, e.g. a WhatsApp number.
+//   BLOCKED_CODES   codes to switch off (a code that leaked), separated by commas.
+const crypto = require('crypto');
+
+const SECRET = process.env.UNLOCK_SECRET || '';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const CONTACT = (process.env.PAY_CONTACT || '').trim();
+const PAID_GAMES = new Set(['kaddab']); // each host device gets one free game of these
+
+// 32 letters and digits without 0, O, 1 and I, so a code read out loud can't be mistyped
+const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const ID_LEN = 5; // random part
+const MAC_LEN = 7; // signature part: 35 bits, so guessing a valid code is hopeless
+
+// Accept the code however it was typed: small letters, spaces, dashes, Arabic digits
+function clean(input) {
+  return String(input || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, '');
+}
+
+function sign(id) {
+  const mac = crypto.createHmac('sha256', SECRET).update('kaddab:' + id).digest();
+  let out = '';
+  for (let i = 0; i < MAC_LEN; i++) out += ALPHABET[mac[i] % 32];
+  return out;
+}
+
+const format = (raw) => raw.match(/.{1,4}/g).join('-');
+const BLOCKED = new Set((process.env.BLOCKED_CODES || '').split(',').map(clean).filter(Boolean));
+
+function makeCode() {
+  let id = '';
+  for (const b of crypto.randomBytes(ID_LEN)) id += ALPHABET[b % 32];
+  return format(id + sign(id));
+}
+
+// Returns the code written neatly if it is real and not blocked, otherwise null
+function checkCode(input) {
+  if (!SECRET) return null;
+  const raw = clean(input);
+  if (raw.length !== ID_LEN + MAC_LEN || [...raw].some((c) => !ALPHABET.includes(c))) return null;
+  const id = raw.slice(0, ID_LEN);
+  const given = Buffer.from(raw.slice(ID_LEN));
+  const real = Buffer.from(sign(id));
+  if (!crypto.timingSafeEqual(given, real) || BLOCKED.has(raw)) return null;
+  return format(raw);
+}
+
+function adminOk(password) {
+  if (!SECRET || !ADMIN_PASSWORD || typeof password !== 'string') return false;
+  const hash = (s) => crypto.createHash('sha256').update(s).digest();
+  return crypto.timingSafeEqual(hash(password), hash(ADMIN_PASSWORD));
+}
+
+// Wrong tries per address, so nobody can sit and guess codes or the admin password
+function limiter(max, minutes) {
+  const tries = new Map(); // address -> { count, until }
+  setInterval(() => {
+    for (const [k, t] of tries) if (Date.now() > t.until) tries.delete(k);
+  }, 10 * 60 * 1000).unref();
+  return {
+    blocked(key) {
+      const t = tries.get(key);
+      return !!t && Date.now() < t.until && t.count >= max;
+    },
+    fail(key) {
+      const t = tries.get(key);
+      if (!t || Date.now() > t.until) tries.set(key, { count: 1, until: Date.now() + minutes * 60 * 1000 });
+      else t.count++;
+    },
+  };
+}
+
+module.exports = {
+  enabled: () => !!SECRET,
+  isPaid: (game) => !!SECRET && PAID_GAMES.has(game),
+  contact: CONTACT,
+  makeCode,
+  checkCode,
+  adminOk,
+  codeTries: limiter(10, 15),
+  adminTries: limiter(5, 15),
+};
