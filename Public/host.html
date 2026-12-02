@@ -595,10 +595,10 @@
       history.replaceState(null, '', `/host?room=${code}`);
       $('#room-code').textContent = code;
       loadQr();
-      socket.emit('host:hello', { trialUsed: store.get('kaddabTrial') === 'used' });
       // Bring back the unlock code this screen saved; forget it only if the server says it's not valid
       const saved = store.get('unlockCode');
-      if (saved) socket.emit('host:unlock', saved, (r) => { if (r && r.bad) store.del('unlockCode'); });
+      socket.emit('host:hello', { trialUsed: store.get('kaddabTrial') === 'used', hasCode: !!saved });
+      if (saved) socket.emit('host:unlock', { code: saved, saved: true }, (r) => { if (r && r.bad) store.del('unlockCode'); });
     });
   });
   socket.on('disconnect', () => { $('#offline').hidden = false; });

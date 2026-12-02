@@ -8,6 +8,7 @@ const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const { normalize, cleanText } = require('./util');
 const access = require('./access');
+const stats = require('./stats');
 
 // الألعاب المتوفرة. لإضافة لعبة جديدة: سوِّ ملف لها بنفس الشكل وأضفها هنا
 const GAMES = {
@@ -36,8 +37,8 @@ app.get('/host', (req, res) => res.sendFile(path.join(PUBLIC, 'host.html')));
 app.get('/admin', (req, res) => res.sendFile(path.join(PUBLIC, 'admin.html')));
 app.use(express.static(PUBLIC, { index: false }));
 
-// Secret page: the owner makes a new unlock code for each buyer
-app.post('/admin/code', express.json({ limit: '1kb' }), (req, res) => {
+// Secret page for the owner: checks the password before every admin request
+function adminOnly(req, res, next) {
   if (!access.enabled()) return res.status(503).json({ error: 'الدفع مو مفعّل: أضف UNLOCK_SECRET و ADMIN_PASSWORD في إعدادات السيرفر.' });
   if (!access.adminReady()) return res.status(503).json({ error: 'السيرفر ما لقى ADMIN_PASSWORD. تأكد من اسمه في Render حرف حرف، واحفظ، وانتظر النشر يخلص.' });
   if (access.adminTries.blocked(req.ip)) return res.status(429).json({ error: 'محاولات كثيرة. جرّب بعد ربع ساعة.' });
@@ -45,8 +46,18 @@ app.post('/admin/code', express.json({ limit: '1kb' }), (req, res) => {
     access.adminTries.fail(req.ip);
     return res.status(401).json({ error: 'كلمة المرور غلط.' });
   }
+  next();
+}
+const adminBody = express.json({ limit: '1kb' });
+
+// A new unlock code for each buyer
+app.post('/admin/code', adminBody, adminOnly, (req, res) => {
+  stats.count('code_made');
   res.json({ code: access.makeCode() });
 });
+
+// The numbers for the dashboard
+app.post('/admin/stats', adminBody, adminOnly, (req, res) => res.json(stats.snapshot()));
 
 // The visitor's address behind Render's proxy, for limiting wrong code tries
 function clientIp(socket) {
@@ -63,19 +74,22 @@ function lanAddress() {
   return null;
 }
 
-// الباركود: على Render ياخذ رابط الموقع، وفي البيت يحوّل localhost إلى عنوان اللابتوب على الواي فاي
+// رابط الموقع: على Render ياخذ رابط الموقع، وفي البيت يحوّل localhost إلى عنوان اللابتوب على الواي فاي
+function siteUrl(req) {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL;
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol).split(',')[0].trim();
+  const u = new URL(`${proto}://${req.headers.host}`);
+  if (['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) {
+    const ip = lanAddress();
+    if (ip) u.hostname = ip;
+  }
+  return u.origin + '/';
+}
+
+// الباركود
 app.get('/qr', async (req, res) => {
   try {
-    let url = process.env.PUBLIC_URL;
-    if (!url) {
-      const proto = String(req.headers['x-forwarded-proto'] || req.protocol).split(',')[0].trim();
-      const u = new URL(`${proto}://${req.headers.host}`);
-      if (['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) {
-        const ip = lanAddress();
-        if (ip) u.hostname = ip;
-      }
-      url = u.origin + '/';
-    }
+    let url = siteUrl(req);
     if (req.query.room) url += '?room=' + encodeURIComponent(req.query.room);
     const dataUrl = await QRCode.toDataURL(url, {
       margin: 1,
@@ -88,16 +102,23 @@ app.get('/qr', async (req, res) => {
   }
 });
 
-// QR code on the locked screen: opens WhatsApp to the seller with a ready message
-let buyQr = null;
+// QR code on the locked screen. It points to /buy on this site, which counts the scan
+// and then opens WhatsApp to the seller with a ready message.
+const buyQrs = new Map(); // link -> image
 app.get('/buy-qr', async (req, res) => {
   if (!access.enabled() || !access.buyLink) return res.status(404).json({ error: 'no-link' });
   try {
-    buyQr = buyQr || (await QRCode.toDataURL(access.buyLink, { margin: 1, width: 360, color: { dark: '#1B2A4EFF', light: '#F6E7C8FF' } }));
-    res.json({ dataUrl: buyQr });
+    const link = new URL('/buy', siteUrl(req)).href;
+    if (!buyQrs.has(link)) buyQrs.set(link, await QRCode.toDataURL(link, { margin: 1, width: 360, color: { dark: '#1B2A4EFF', light: '#F6E7C8FF' } }));
+    res.json({ dataUrl: buyQrs.get(link) });
   } catch (e) {
     res.status(500).json({ error: 'qr' });
   }
+});
+app.get('/buy', (req, res) => {
+  if (!access.enabled() || !access.buyLink) return res.redirect('/');
+  stats.count('buy_qr_scanned');
+  res.redirect(access.buyLink);
 });
 
 // ===== Rooms: each family gets its own code and its own game =====
@@ -123,6 +144,9 @@ const session = {
   players: new Map(), // id -> { id, name, score, connected, socketId }
   unlocked: false, // a valid unlock code was entered on this screen
   trialUsed: false, // this screen already played its free paid game
+  trialRunning: false, // the game on now is the free one
+  lockCounted: false, // this screen's first sight of the lock went into the dashboard
+  codePending: false, // the screen said it is about to send a saved code
 };
 const tokens = new Map(); // رمز سري محفوظ في الجوال -> playerId
 let game = null; // اللعبة الشغالة الحين
@@ -137,7 +161,18 @@ const ctx = {
 // With payments on, a locked screen sees only the paid game; the others come free with a code
 const visible = (g) => !access.enabled() || session.unlocked || access.isPaid(g.key);
 
+// For the dashboard: count once per screen the moment it first shows the lock
+function noteLock() {
+  // A screen about to send its saved code is a returning buyer, not someone stopped by the lock
+  if (session.codePending) return;
+  if (session.lockCounted || session.stage !== 'lobby' || session.unlocked || !session.trialUsed) return;
+  if (!access.isPaid(session.selected)) return;
+  session.lockCounted = true;
+  stats.count('paywall_seen', 'room=' + code);
+}
+
 function snapshot() {
+  noteLock();
   const s = {
     stage: session.stage,
     selected: session.selected,
@@ -221,6 +256,7 @@ function startGame(extra = {}) {
   }
   game = def.create(ctx, { ...session.settings[def.key], ...extra });
   session.stage = 'playing';
+  session.trialRunning = !!extra.trial;
   game.start();
 }
 
@@ -242,22 +278,31 @@ function attach(socket) {
   socket.on('host:hello', (data) => {
     socket.join(hostsRoom);
     if (data && data.trialUsed) session.trialUsed = true;
+    if (data && data.hasCode && !session.unlocked) session.codePending = true;
     socket.emit('state', snapshot());
   });
 
-  // A code typed on the screen, or the one it remembered from last time
-  socket.on('host:unlock', (code, cb) => {
+  // A code typed on the screen, or the one it remembered from last time ({ code, saved: true })
+  socket.on('host:unlock', (data, cb) => {
     const reply = ack(cb);
     if (!isHost()) return reply({ error: 'حدّث الصفحة وجرّب مرة ثانية.' });
+    session.codePending = false;
     if (!access.enabled() || session.unlocked) return reply({ ok: true });
     const ip = clientIp(socket);
-    if (access.codeTries.blocked(ip)) return reply({ error: 'محاولات كثيرة. جرّب بعد ربع ساعة.' });
-    const valid = access.checkCode(code);
+    if (access.codeTries.blocked(ip)) {
+      noteLock();
+      return reply({ error: 'محاولات كثيرة. جرّب بعد ربع ساعة.' });
+    }
+    const saved = !!(data && typeof data === 'object' && data.saved);
+    const valid = access.checkCode(data && typeof data === 'object' ? data.code : data);
     if (!valid) {
       access.codeTries.fail(ip);
+      noteLock(); // a saved code that stopped working: this screen really is at the lock now
       return reply({ error: 'الرمز غلط. تأكد منه وجرّب مرة ثانية.', bad: true });
     }
     session.unlocked = true;
+    // A saved code coming back is a buyer playing again: the best sign the game is worth it
+    stats.count(saved ? 'unlocked_saved' : 'unlocked_new', 'room=' + code);
     reply({ ok: true, code: valid });
     broadcast();
   });
@@ -295,14 +340,18 @@ function attach(socket) {
     if (access.isPaid(session.selected) && !session.unlocked) {
       if (session.trialUsed) return; // locked: the screen shows the code box instead
       session.trialUsed = true; // the free game starts now: the fixed sample questions
+      stats.count('trial_started', 'room=' + code);
       return startGame({ trial: true });
     }
+    if (access.isPaid(session.selected)) stats.count('paid_game_started', 'room=' + code);
     startGame();
   });
 
   socket.on('host:action', (type) => {
     if (!isHost() || !game || typeof type !== 'string') return;
+    const before = game.phase;
     game.hostAction(type);
+    if (session.trialRunning && before !== 'final' && game && game.phase === 'final') stats.count('trial_finished', 'room=' + code);
   });
 
   socket.on('host:end', () => {
@@ -330,6 +379,7 @@ function attach(socket) {
       p = { id: crypto.randomBytes(6).toString('hex'), name, score: 0, connected: true, socketId: socket.id };
       session.players.set(p.id, p);
       tokens.set(token, p.id);
+      stats.count('player_joined', 'room=' + code);
     } else {
       if (session.stage === 'lobby' && name !== p.name) {
         if (nameTaken) return reply({ error: 'الاسم مأخوذ، اختر غيره.' });
@@ -374,6 +424,7 @@ io.on('connection', (socket) => {
     if (!room) {
       room = createRoom(newCode());
       rooms.set(room.code, room);
+      stats.count('screen_opened', 'room=' + room.code);
     }
     socket.data.room = room.code;
     room.attach(socket);
