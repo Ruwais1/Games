@@ -600,7 +600,7 @@
       loadQr();
       // Bring back the unlock code this screen saved; forget it only if the server says it's not valid
       const saved = store.get('unlockCode');
-      socket.emit('host:hello', { trialUsed: store.get('kaddabTrial') === 'used', hasCode: !!saved });
+      socket.emit('host:hello', { trialUsed: store.get('kaddabTrial') === 'used', hasCode: !!saved, owner: store.get('adminPassword') || '' });
       if (saved) socket.emit('host:unlock', { code: saved, saved: true }, (r) => { if (r && r.bad) store.del('unlockCode'); });
     });
   });
@@ -869,7 +869,7 @@
         chips.replaceChildren(el('li', 'chip off', 'ما دخل أحد للحين'));
       } else fillChips(chips);
       const n = S.players.filter((p) => p.connected).length;
-      $('#add-bot').hidden = S.players.length >= 8;
+      $('#add-bot').hidden = !S.bots || S.players.length >= 8;
       $('#clear-bots').hidden = !S.players.some((p) => p.bot);
       if (n > lastCount) sfx.pop();
       lastCount = n;

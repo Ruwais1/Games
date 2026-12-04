@@ -147,6 +147,7 @@ const session = {
   trialRunning: false, // the game on now is the free one
   lockCounted: false, // this screen's first sight of the lock went into the dashboard
   codePending: false, // the screen said it is about to send a saved code
+  owner: false, // the owner's own screen (logged in to /admin on this browser): test bots allowed
 };
 const tokens = new Map(); // رمز سري محفوظ في الجوال -> playerId
 let game = null; // اللعبة الشغالة الحين
@@ -160,6 +161,8 @@ const ctx = {
 
 // With payments on, a locked screen can only play the paid game; the others show with a lock and open with a code
 const visible = (g) => !access.enabled() || session.unlocked || access.isPaid(g.key);
+// Test bots: only on the owner's screen once payments are on (always on a home copy without payments)
+const botsAllowed = () => !access.enabled() || session.owner;
 
 // For the dashboard: count once per screen the moment it first shows the lock
 function noteLock() {
@@ -178,6 +181,7 @@ function snapshot() {
     selected: session.selected,
     maxName: MAX_NAME,
     players: ctx.players().map((p) => ({ id: p.id, name: p.name, score: p.score, connected: p.connected, bot: !!p.bot })),
+    bots: botsAllowed(),
   };
   if (access.enabled()) {
     s.paywall = {
@@ -280,6 +284,14 @@ function attach(socket) {
     socket.join(hostsRoom);
     if (data && data.trialUsed) session.trialUsed = true;
     if (data && data.hasCode && !session.unlocked) session.codePending = true;
+    // The admin password this browser saved on /admin marks the owner's screen
+    if (data && typeof data.owner === 'string' && data.owner && !session.owner && access.adminReady()) {
+      const ip = clientIp(socket);
+      if (!access.adminTries.blocked(ip)) {
+        if (access.adminOk(data.owner)) session.owner = true;
+        else access.adminTries.fail(ip);
+      }
+    }
     socket.emit('state', snapshot());
   });
 
@@ -324,7 +336,7 @@ function attach(socket) {
   });
 
   socket.on('host:addBot', () => {
-    if (!isHost() || session.stage !== 'lobby') return;
+    if (!isHost() || session.stage !== 'lobby' || !botsAllowed()) return;
     addBot();
     broadcast();
   });
