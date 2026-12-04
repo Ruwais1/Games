@@ -158,7 +158,7 @@ const ctx = {
   broadcast: () => broadcast(),
 };
 
-// With payments on, a locked screen sees only the paid game; the others come free with a code
+// With payments on, a locked screen can only play the paid game; the others show with a lock and open with a code
 const visible = (g) => !access.enabled() || session.unlocked || access.isPaid(g.key);
 
 // For the dashboard: count once per screen the moment it first shows the lock
@@ -190,8 +190,9 @@ function snapshot() {
     };
   }
   if (session.stage === 'lobby') {
-    s.games = Object.values(GAMES).filter(visible).map((g) => ({
+    s.games = Object.values(GAMES).map((g) => ({
       key: g.key,
+      locked: !visible(g),
       title: g.title,
       tagline: g.tagline,
       howTo: g.howTo || null,

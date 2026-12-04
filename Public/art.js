@@ -1,5 +1,5 @@
 // Drawings, evidence cards and clue recordings for "Malaf Al-Qadiya".
-// Everything is drawn in code (SVG + Web Audio), so there are no image or audio files.
+// Everything is drawn in code (SVG), so there are no image files.
 (function () {
   const SKIN = ['#F1C9A5', '#D9A47A', '#B37A52', '#8A5A3C'];
   const HAIR = '#2A1E12';
@@ -160,17 +160,6 @@
       const app = el('div', 'app');
       app.append(el('div', 'app-head', '📍 تطبيق التوصيل'), el('div', null, item.text));
       card.append(app);
-    } else if (item.kind === 'sound') {
-      const row = el('div', 'sound');
-      if (opts.onPlay) {
-        const b = el('button', 'btn sound-play', '▶ شغّل التسجيل');
-        b.type = 'button';
-        b.onclick = () => opts.onPlay(item.sound, b);
-        row.append(b);
-      } else {
-        row.append(el('span', 'sound-hint', '🔊 التسجيل يشتغل من الشاشة'));
-      }
-      card.append(row, el('p', 'ev-text', item.text));
     }
     return card;
   }
@@ -186,101 +175,5 @@
     return card;
   }
 
-  // ---------- Clue recordings (Web Audio) ----------
-  function noiseBuffer(a, secs) {
-    const buf = a.createBuffer(1, Math.floor(a.sampleRate * secs), a.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    return buf;
-  }
-  function env(a, node, t, peak, dur) {
-    const g = a.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    node.connect(g).connect(a.destination);
-    return g;
-  }
-  function tone(a, freq, t, dur, type = 'sine', peak = 0.3, to) {
-    const o = a.createOscillator();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-    env(a, o, t, peak, dur);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  }
-  function noise(a, t, dur, filterType, freq, peak = 0.4) {
-    const src = a.createBufferSource();
-    src.buffer = noiseBuffer(a, dur + 0.05);
-    const f = a.createBiquadFilter();
-    f.type = filterType;
-    f.frequency.value = freq;
-    src.connect(f);
-    env(a, f, t, peak, dur);
-    src.start(t);
-  }
-  const knock = (a, t) => { noise(a, t, 0.09, 'lowpass', 500, 0.9); tone(a, 140, t, 0.12, 'sine', 0.5, 70); };
-  function creak(a, t) {
-    const o = a.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(170, t);
-    o.frequency.linearRampToValueAtTime(380, t + 0.6);
-    o.frequency.linearRampToValueAtTime(240, t + 1.0);
-    const lfo = a.createOscillator();
-    const depth = a.createGain();
-    lfo.frequency.value = 14;
-    depth.gain.value = 25;
-    lfo.connect(depth).connect(o.frequency);
-    const f = a.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.value = 900;
-    f.Q.value = 3;
-    o.connect(f);
-    env(a, f, t, 0.25, 1.1);
-    o.start(t);
-    lfo.start(t);
-    o.stop(t + 1.2);
-    lfo.stop(t + 1.2);
-    knock(a, t + 1.15);
-  }
-  function chime(a, t) {
-    tone(a, 523, t, 1.1, 'sine', 0.35);
-    tone(a, 1046, t, 0.7, 'sine', 0.12);
-    tone(a, 1568, t, 0.4, 'sine', 0.06);
-  }
-
-  // Each recording returns its length in seconds
-  const CLUES = {
-    safe(a, t) {
-      creak(a, t);
-      for (let i = 0; i < 11; i++) chime(a, t + 2 + i * 0.9);
-      const k = t + 2 + 11 * 0.9 + 0.8;
-      for (let i = 0; i < 4; i++) tone(a, 1500, k + i * 0.32, 0.11, 'square', 0.12);
-      tone(a, 880, k + 1.6, 0.14, 'sine', 0.25);
-      tone(a, 1320, k + 1.78, 0.2, 'sine', 0.25);
-      noise(a, k + 2.1, 0.06, 'highpass', 2000, 0.5);
-      return k + 2.5 - t;
-    },
-    knock(a, t) {
-      for (let i = 0; i < 3; i++) knock(a, t + i * 0.34);
-      knock(a, t + 3 * 0.34 + 0.9);
-      creak(a, t + 3.4);
-      return 5;
-    },
-    glass(a, t) {
-      noise(a, t, 0.35, 'highpass', 2500, 0.7);
-      tone(a, 220, t, 0.15, 'triangle', 0.3, 90);
-      for (let i = 0; i < 12; i++) tone(a, 2500 + Math.random() * 3500, t + 0.05 + Math.random() * 0.7, 0.08 + Math.random() * 0.25, 'sine', 0.08);
-      noise(a, t + 0.4, 0.5, 'bandpass', 1200, 0.15);
-      return 1.6;
-    },
-  };
-
-  function playClue(a, name) {
-    if (!a || !CLUES[name]) return 0;
-    return CLUES[name](a, a.currentTime + 0.1);
-  }
-
-  window.CaseArt = { avatar, svg, evidenceCard, suspectCard, playClue };
+  window.CaseArt = { avatar, svg, evidenceCard, suspectCard };
 })();

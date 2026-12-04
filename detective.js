@@ -43,7 +43,7 @@ function shuffleQuestion(q) {
 module.exports = {
   key: 'detective',
   title: 'ملف القضية',
-  tagline: 'اقرأ القضية، افحص الأدلة واسمع التسجيلات، واكشف الجاني قبل الكل.',
+  tagline: 'اقرأ القضية، افحص الأدلة، واكشف الجاني قبل الكل.',
   minPlayers: 1,
   winnerTitle: 'كبير المحققين',
   settings: [

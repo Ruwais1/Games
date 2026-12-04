@@ -61,6 +61,8 @@
     box-shadow: 0 0 0 5px var(--accent), 6px 8px 0 5px rgba(0, 0, 0, .35);
   }
   .game-card .wordmark { color: var(--accent-ink); font-size: clamp(2rem, 3.4vw, 3.3rem); }
+  .game-card.locked { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }
+  .game-card.locked .game-meta { color: var(--ink); font-weight: 600; }
   .game-tag { font-size: clamp(1rem, 1.35vw, 1.3rem); line-height: 1.5; }
   .game-meta { font-size: clamp(.9rem, 1.1vw, 1.05rem); color: var(--ink-soft); }
   /* كيف تلعب: خطوات بأيقونات تحت بطاقات الألعاب */
@@ -371,7 +373,6 @@
     </div>
     <ul class="chips" id="di-players"></ul>
     <div class="actions">
-      <button class="btn-quiet" id="di-tts" hidden>🗣️ اسمع القصة</button>
       <button class="btn-quiet" data-skip>يلا نفحص الأدلة</button>
     </div>
   </section>
@@ -730,7 +731,7 @@
     $('#di-story').textContent = c.story;
     $('#di-suspects').replaceChildren(...c.suspects.map((s) => CaseArt.suspectCard(s)));
     $('#de-title').textContent = `أدلة قضية «${c.title}»`;
-    $('#de-list').replaceChildren(...c.evidence.map((e) => CaseArt.evidenceCard(e, { onPlay: playClue })));
+    $('#de-list').replaceChildren(...c.evidence.map((e) => CaseArt.evidenceCard(e)));
     $('#de-suspects').replaceChildren(...c.suspects.map((s) => CaseArt.suspectCard(s, { short: true })));
     $('#de-suspects').hidden = !c.suspects.length;
     setDifficulty(c.difficulty);
@@ -751,7 +752,6 @@
       box.dataset.level = l;
       $('#di-diff-val').textContent = LEVELS[l - 1];
       $('#di-dots').textContent = dots(l);
-      sfx.tick();
     }, 120);
     setTimeout(() => {
       clearInterval(spin);
@@ -759,32 +759,8 @@
       setDifficulty(level);
       void box.offsetWidth;
       box.classList.add('landed');
-      sfx.stamp();
     }, 1800);
   }
-  function playClue(name, button) {
-    const secs = CaseArt.playClue(sfx.ctx(), name);
-    if (!secs) return;
-    button.disabled = true;
-    setTimeout(() => (button.disabled = false), secs * 1000 + 300);
-  }
-  // Read the story aloud, only if this computer has an Arabic voice
-  const arabicVoice = () => {
-    try { return speechSynthesis.getVoices().find((v) => /^ar([-_]|$)/i.test(v.lang)); } catch (e) { return null; }
-  };
-  function updateTts() { $('#di-tts').hidden = !arabicVoice(); }
-  if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = updateTts;
-  $('#di-tts').onclick = () => {
-    const v = arabicVoice();
-    if (!v || !S.g.case) return;
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(S.g.case.story);
-    u.voice = v;
-    u.lang = v.lang;
-    u.rate = 0.95;
-    speechSynthesis.speak(u);
-  };
-
   // Sounds and effects that play once, when a screen first appears
   let lastSection = null;
   let lastCount = 0;
@@ -803,11 +779,8 @@
       const lies = S.g.options.filter((o) => !o.truth).length;
       for (let i = 0; i <= lies; i++) sfx.stamp(i * 0.5 + 0.12);
     }
-    if (id === 'd-answer' || id === 'd-solution') sfx.stamp(0.1);
-    if (id === 'd-question') sfx.chime();
-    if (id !== 'd-intro' && 'speechSynthesis' in window) speechSynthesis.cancel();
     if (id === 'final') {
-      sfx.fanfare();
+      if (S.game !== 'detective') sfx.fanfare();
       confetti();
     }
   }
@@ -819,20 +792,22 @@
     const key = S.selected;
     const gamesBox = $('#games');
     // The list changes when a code unlocks the bonus games, so rebuild on any change
-    const keys = S.games.map((g) => g.key).join();
+    const keys = S.games.map((g) => g.key + (g.locked ? '-locked' : '')).join();
     if (gamesBox.dataset.keys !== keys) {
       gamesBox.dataset.keys = keys;
       gamesBox.replaceChildren();
       builtFor = null;
       for (const g of S.games) {
-        const b = el('button', 'card game-card');
+        const b = el('button', 'card game-card' + (g.locked ? ' locked' : ''));
         b.dataset.game = g.key;
         b.append(
           el('span', 'wordmark', g.title),
           el('span', 'game-tag', g.tagline),
-          el('span', 'game-meta', `من ${fmt(g.minPlayers)} إلى ${fmt(g.maxPlayers)} لاعبين`)
+          el('span', 'game-meta', g.locked ? '🔒 تنفتح مع شراء الكذّاب' : `من ${fmt(g.minPlayers)} إلى ${fmt(g.maxPlayers)} لاعبين`)
         );
-        b.onclick = () => socket.emit('host:select', g.key);
+        // A locked game can't be picked: it comes free with the unlock code
+        if (g.locked) b.disabled = true;
+        else b.onclick = () => socket.emit('host:select', g.key);
         gamesBox.append(b);
       }
     }
@@ -896,7 +871,7 @@
       const locked = paid && !pw.unlocked && !pw.trial;
       const note = $('#paywall-note');
       note.hidden = !paid || locked;
-      const gifts = S.games.length - 1;
+      const gifts = S.games.filter((g) => !g.locked).length - 1;
       if (paid && pw.unlocked) note.textContent = `✓ ${game.title} مفتوح على هالجهاز${gifts > 2 ? `، ومعه ${fmt(gifts)} ألعاب هدية` : ''}.`;
       else if (paid) note.textContent = `🎁 أول لعبة علينا: ${fmt(pw.trialRounds)} جولات تجريبية، والأسئلة كلها برمز فتح.`;
       $('#unlock').hidden = !locked;
@@ -1037,7 +1012,6 @@
       const c = S.g.case;
       buildCase(c);
       fillChips($('#di-players'), S.g.done);
-      updateTts();
     },
     'd-evidence'() {
       buildCase(S.g.case);

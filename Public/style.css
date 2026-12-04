@@ -266,9 +266,6 @@ button { font: inherit; cursor: pointer; }
 .receipt-time { border-top: 1px dashed #B9A88A; margin-top: .4em; padding-top: .3em; font-weight: 700; }
 .app { background: #fff; border-radius: 12px; padding: .7em .8em; border: 1px solid #E2D6BC; line-height: 1.6; }
 .app-head { font-weight: 600; color: var(--accent-ink); }
-.sound { display: flex; justify-content: center; padding: .4em 0; }
-.sound-play { font-size: 1.2rem; }
-.sound-hint { color: var(--accent-ink); font-weight: 600; }
 .culprit { display: flex; flex-direction: column; align-items: center; gap: .3em; }
 .culprit .avatar { width: 120px; height: 120px; }
 .culprit b { font-family: var(--display); font-weight: 400; font-size: 1.8rem; }

@@ -2,7 +2,7 @@
 // category:   theft | fraud | murder
 // difficulty: 1 easy, 2 medium, 3 hard (correct answers are worth this many points)
 // suspects:   look = how the client draws the portrait (see Public/art.js)
-// evidence:   kind = art | note | sms | listing | receipt | app | sound
+// evidence:   kind = art | note | sms | listing | receipt | app
 // questions:  answer = index of the correct option (options get shuffled in the game)
 // To add a case, copy one and keep every question solvable from the evidence alone.
 
@@ -46,7 +46,7 @@ module.exports = [
       { name: 'سعد', role: 'حارس السوق الليلي', says: 'كنت أدور في السوق طول الليل، وما شفت أحد يدخل المحل.', look: { g: 'm', skin: 2, wear: 'cap', mustache: true, color: '#3B4A6B' } },
     ],
     evidence: [
-      { kind: 'sound', sound: 'safe', title: 'تسجيل الصوت', text: 'اسمعوا زين: الباب، وبعده ساعة الحائط تدق، وبعدها أزرار القفل.' },
+      { kind: 'note', title: 'تفريغ تسجيل الصوت', text: 'صرير الباب ينفتح. بعدها ساعة الحائط تدق: دَن دَن دَن دَن دَن دَن دَن دَن دَن دَن دَن. بعدها أربع ضغطات على أزرار القفل: تيت تيت تيت تيت، وعلى طول نغمة فتح الخزنة.' },
       { kind: 'note', title: 'أقوال أبو فهد', text: 'الرقم السري ما يعرفه إلا أنا وريم. وساعة الحائط في المحل تدق كل ساعة بعدد الساعات.' },
       { kind: 'art', art: 'wedding-photo', title: 'صورة من العرس', text: 'أبو فهد مع العريس، والصورة مكتوب عليها: ١١:٠٥ م.' },
       { kind: 'receipt', title: 'فاتورة مطعم ريم', lines: ['مطعم الديرة', 'طاولة ٧، شخصين', 'الإجمالي: ١٨٥ ريال'], time: 'وقت الدفع: ١٠:١٥ م' },
@@ -115,7 +115,7 @@ module.exports = [
       { name: 'وليد', role: 'محامي حمدان', says: 'كان عندي موعد معه الساعة ٩. أول ما وصلت لقيته ميت، واتصلت بالشرطة.', look: { g: 'm', skin: 2, wear: 'none', mustache: true, color: '#2B2B3A' } },
     ],
     evidence: [
-      { kind: 'sound', sound: 'knock', title: 'تسجيل جرس الباب ٨:١٠ م', text: 'الجرس سجّل صوت عند باب البيت. عدّوا الطرقات، واسمعوا وش يصير بعدها.' },
+      { kind: 'note', title: 'تفريغ تسجيل جرس الباب ٨:١٠ م', text: 'طَق، طَق، طَق… سكتة… طَق. وبعدها بثواني: صرير الباب وهو ينفتح.' },
       { kind: 'note', title: 'أقوال سميرة', text: 'حمدان ما يفتح الباب بالليل إلا للي يطق طرقة العايلة: ثلاث طرقات، وبعدها وحدة.' },
       { kind: 'art', art: 'two-cups', title: 'على طاولة المكتب', text: 'فنجانين قهوة، واحد منهم ما انشرب.' },
       { kind: 'note', title: 'سجل حارس الحي', text: 'المحامي وليد وصل بسيارته الساعة ٩:٠٥.' },
@@ -143,7 +143,7 @@ module.exports = [
     evidence: [
       { kind: 'art', art: 'chalet-plan', title: 'مخطط الشاليه', text: 'آثار أقدام مبلولة تبدأ من المسبح وتوصل لغرفة ٢. غرفة ١ لهيفاء، وغرفة ٢ لعادل، وغرفة ٣ ليوسف.' },
       { kind: 'note', title: 'أقوال عامل الشاليه', text: 'الماي على البلاط ينشف خلال ربع ساعة بالكثير. ولما وصلت الشرطة ١١:٠٥، كانت الآثار لسا مبلولة.' },
-      { kind: 'sound', sound: 'glass', title: 'تسجيل كاميرا البوابة ١٠:٥٨ م', text: 'الكاميرا ما تصوّر المسبح، بس سجّلت هذا الصوت من جهته.' },
+      { kind: 'note', title: 'تفريغ تسجيل كاميرا البوابة ١٠:٥٨ م', text: 'الكاميرا ما تصوّر المسبح، بس سجّلت من جهته: شي زجاج يطيح ويتكسّر، وقطع صغيرة تتناثر على البلاط.' },
       { kind: 'art', art: 'broken-glass', title: 'جنب المسبح', text: 'كاس مكسور، وعصير منكب على البلاط.' },
     ],
     questions: [
