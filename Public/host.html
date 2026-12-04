@@ -89,10 +89,13 @@
   .unlock-contact { font-weight: 600; }
   .unlock-row { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-top: .3rem; }
   .unlock-row input {
-    flex: 1 1 240px; min-width: 0; font: inherit; font-size: clamp(1.15rem, 1.6vw, 1.5rem); letter-spacing: .08em; text-align: center;
+    flex: 1 1 240px; min-width: 0; font: inherit; text-align: center;
+    /* Fixed-width letters, so every character of XXXX-XXXX-XXXX keeps its own place */
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; font-size: clamp(1.25rem, 1.8vw, 1.7rem); letter-spacing: .12em;
     padding: .55em .9em; border-radius: 12px; border: 3px solid var(--paper-2); background: var(--paper); color: var(--ink);
   }
   .unlock-row input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .unlock-row input::placeholder { color: rgba(42, 30, 18, .3); }
   .unlock .unlock-msg { min-height: 1.6em; color: #FF9AA5; }
   .buy { display: flex; align-items: center; gap: 1rem; margin: .3rem 0; }
   .buy img { flex: none; width: clamp(110px, 11vw, 160px); aspect-ratio: 1; padding: 6px; border-radius: 8px; background: var(--paper); image-rendering: pixelated; }
@@ -256,7 +259,7 @@
             <p>للشراء فقط: امسحه بجوالك، ويفتح لك واتساب برسالة جاهزة.</p>
           </div>
           <div class="unlock-row">
-            <input type="text" id="unlock-code" placeholder="XXXX-XXXX-XXXX" aria-label="رمز الفتح" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr" maxlength="20">
+            <input type="text" id="unlock-code" placeholder="XXXX-XXXX-XXXX" aria-label="رمز الفتح" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr" inputmode="text">
             <button class="btn" type="submit">افتح</button>
           </div>
           <p class="unlock-msg" id="unlock-msg" role="status"></p>
@@ -624,10 +627,34 @@
     render();
     $('#unlock-code').focus();
   };
+  // Shape the code as it's typed or pasted: capitals, Arabic digits to 0-9, a dash after every 4
+  const CODE_LEN = 12;
+  function shapeCode(v) {
+    const raw = String(v)
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .toUpperCase()
+      .replace(/[^0-9A-Z]/g, '')
+      .slice(0, CODE_LEN);
+    return raw.match(/.{1,4}/g)?.join('-') || '';
+  }
+  $('#unlock-code').addEventListener('input', (e) => {
+    const box = e.target;
+    // Keep the cursor after the same number of characters, so editing in the middle works
+    const before = box.value.slice(0, box.selectionStart).replace(/[^0-9A-Za-z٠-٩]/g, '').length;
+    box.value = shapeCode(box.value);
+    let pos = 0;
+    for (let n = 0; pos < box.value.length && n < before; pos++) if (box.value[pos] !== '-') n++;
+    box.setSelectionRange(pos, pos);
+    $('#unlock-msg').textContent = ''; // an old error goes away once they fix the code
+  });
   $('#unlock').onsubmit = (e) => {
     e.preventDefault();
     const msg = $('#unlock-msg');
     const code = $('#unlock-code').value.trim();
+    if (code && code.replace(/-/g, '').length < CODE_LEN) {
+      msg.textContent = `الرمز ناقص: لازم ${fmt(CODE_LEN)} حرف ورقم.`;
+      return;
+    }
     if (!code) {
       msg.textContent = 'اكتب الرمز أول.';
       return;
