@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>الكذّاب</title>
+  <path d="M25 33 L28 41 L8 59 L4 55 Z" fill="#F2B33D"/>
+  <circle cx="6" cy="57" r="5.5" fill="#E0384B"/>
+  <circle cx="39" cy="27" r="22" fill="#F2B33D"/>
+  <path d="M28 26 q5 -4.5 10 0" fill="none" stroke="#2A1E12" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M43 24 q5 -4.5 10 0" fill="none" stroke="#2A1E12" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M43 15 l10 -3" fill="none" stroke="#2A1E12" stroke-width="3" stroke-linecap="round"/>
+  <path d="M31 36 q9 6 19 -3" fill="none" stroke="#2A1E12" stroke-width="3.4" stroke-linecap="round"/>
+</svg>

@@ -32,8 +32,13 @@ const io = new Server(server);
 // Render sits in front of the server, so the visitor's address comes in a header
 app.set('trust proxy', 1);
 
-app.get('/', (req, res) => res.sendFile(path.join(PUBLIC, 'player.html')));
-app.get('/host', (req, res) => res.sendFile(path.join(PUBLIC, 'host.html')));
+// The pages carry link-preview tags (WhatsApp, X…) that need this site's full address
+const withSite = (file) => {
+  const html = require('fs').readFileSync(path.join(PUBLIC, file), 'utf8');
+  return (req, res) => res.type('html').send(html.replaceAll('__SITE__', siteUrl(req)));
+};
+app.get('/', withSite('player.html'));
+app.get('/host', withSite('host.html'));
 app.get('/admin', (req, res) => res.sendFile(path.join(PUBLIC, 'admin.html')));
 app.use(express.static(PUBLIC, { index: false }));
 
