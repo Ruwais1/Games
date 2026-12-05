@@ -37,6 +37,33 @@
   input[type=text]:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .err { color: #FF9AA5; min-height: 1.6em; }
 
+  /* Feedback card */
+  .fb { width: 100%; display: flex; flex-direction: column; gap: 12px; text-align: center; margin-top: 4px; }
+  .fb-q { font-size: 1.15rem; }
+  .fb-q b { color: var(--accent-ink); }
+  .fb-moods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .fb-moods button {
+    font: inherit; font-weight: 600; color: var(--ink); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; padding: .7em .3em;
+    background: rgba(42, 30, 18, .06); border: 2px solid transparent; border-radius: 14px;
+    transition: transform .12s, background .12s;
+  }
+  .fb-moods button:active { transform: scale(.94); }
+  .fb-moods button:focus-visible { outline: 3px solid var(--accent-deep); outline-offset: 2px; }
+  .fb-moods .e { font-size: 2.1rem; line-height: 1.2; }
+  .fb form { gap: 10px; text-align: start; }
+  .fb textarea {
+    font: inherit; font-size: 1.05rem; width: 100%; resize: none; padding: .6em .8em; border-radius: 12px;
+    border: 2px solid var(--paper-2); background: #FFF8EA; color: var(--ink);
+  }
+  .fb textarea:focus-visible { outline: 3px solid var(--accent-deep); outline-offset: 2px; }
+  .fb-row { display: flex; align-items: center; gap: 10px; }
+  .fb-row .btn { flex: 1; }
+  .fb-skip { background: none; border: 0; font: inherit; color: var(--ink-soft); text-decoration: underline; padding: .5em; cursor: pointer; }
+  .fb-soft { color: var(--ink-soft); }
+  .fb-err { color: #B3261E; min-height: 1.2em; font-size: .95rem; }
+  .fb-done { font-weight: 600; padding: .3em 0; }
+
   /* Main link with no room: two big choices */
   .choose { display: flex; flex-direction: column; gap: 14px; width: 100%; }
   .choice { border: 0; font: inherit; text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: .15em; text-align: center; padding: 1.1em 1em; }
@@ -345,6 +372,26 @@
   </section>
 
   <!-- End of game -->
+  <!-- رأي اللاعبين: shown on the final screen and in the lobby after a game -->
+  <div class="card fb" id="fb" hidden>
+    <p class="fb-q">وش رايكم في <b id="fb-game"></b>؟</p>
+    <div class="fb-moods" id="fb-moods">
+      <button type="button" data-mood="love"><span class="e">🔥</span>خرافية</button>
+      <button type="button" data-mood="good"><span class="e">🙂</span>حلوة</button>
+      <button type="button" data-mood="meh"><span class="e">😐</span>عادية</button>
+    </div>
+    <form id="fb-form" hidden>
+      <p>شكرًا! تبي تقول لنا شي؟ <span class="fb-soft">(اختياري)</span></p>
+      <textarea id="fb-text" maxlength="200" rows="2" placeholder="وش عجبك، أو وش نزيد…"></textarea>
+      <div class="fb-row">
+        <button class="btn" type="submit">أرسل</button>
+        <button class="fb-skip" id="fb-skip" type="button">لا، شكرًا</button>
+      </div>
+      <p class="fb-err" id="fb-err" role="status"></p>
+    </form>
+    <p class="fb-done" id="fb-done" hidden>وصلت، شكرًا 🙏</p>
+  </div>
+
   <section id="s-final" class="center" hidden>
     <span class="final-stamp" id="pf-title" hidden></span>
     <p class="muted" id="rank-label"></p>
@@ -563,7 +610,65 @@
 
   const nameOf = (id) => (S.players.find((p) => p.id === id) || {}).name || '؟';
 
+  // ----- رأي اللاعبين -----
+  // The server says if this player can still rate the game that just ended (S.me.fb).
+  // One card, placed on the final screen (above the certificate) or at the end of the lobby.
+  let fbClosed = null; // id of the game whose card this phone closed
+  let fbThanks = null; // id of the game we just thanked for
+  function renderFeedback() {
+    const f = S.me.fb;
+    const card = $('#fb');
+    const where = S.stage === 'lobby' ? $('#s-lobby') : S.g && S.g.phase === 'final' ? $('#s-final') : null;
+    const showIt = f && where && fbClosed !== f.id && (!f.texted || fbThanks === f.id);
+    if (!showIt) {
+      card.hidden = true;
+      return;
+    }
+    if (card.parentElement !== where) {
+      if (where.id === 's-final') where.insertBefore(card, $('#cert'));
+      else where.append(card);
+    }
+    $('#fb-game').textContent = f.game;
+    const done = fbThanks === f.id;
+    $('#fb-moods').hidden = f.rated || done;
+    $('#fb-form').hidden = !f.rated || done;
+    $('#fb-done').hidden = !done;
+    $('.fb-q').hidden = f.rated || done;
+    card.hidden = false;
+  }
+  function sendFeedback(data, onOk) {
+    const id = S.me.fb && S.me.fb.id;
+    if (!id) return;
+    socket.emit('player:feedback', { id, ...data }, (r) => {
+      if (r && r.ok) onOk(id);
+      else $('#fb-err').textContent = (r && r.error) || 'صار خطأ، جرّب مرة ثانية.';
+    });
+  }
+  $('#fb-moods').onclick = (e) => {
+    const b = e.target.closest('button[data-mood]');
+    if (!b) return;
+    buzz(20);
+    sendFeedback({ mood: b.dataset.mood }, () => setTimeout(() => $('#fb-text').focus({ preventScroll: true }), 50));
+  };
+  $('#fb-form').onsubmit = (e) => {
+    e.preventDefault();
+    const text = $('#fb-text').value.trim();
+    if (!text) { $('#fb-err').textContent = 'اكتب شي، أو اضغط «لا، شكرًا».'; return; }
+    sendFeedback({ text }, (id) => {
+      $('#fb-text').value = '';
+      $('#fb-err').textContent = '';
+      fbThanks = id;
+      renderFeedback();
+      setTimeout(() => { fbClosed = id; fbThanks = null; renderFeedback(); }, 2500);
+    });
+  };
+  $('#fb-skip').onclick = () => {
+    fbClosed = S.me.fb && S.me.fb.id;
+    renderFeedback();
+  };
+
   function render() {
+    renderFeedback();
     const me = S.me;
     const playing = S.stage === 'playing';
     const gameKey = playing ? S.game : S.selected;

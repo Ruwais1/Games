@@ -48,6 +48,16 @@
   .funnel li.owner .bar i { background: var(--ink-soft); }
   .rate { font-weight: 600; }
   .muted-ink { color: var(--ink-soft); }
+  /* رأي اللاعبين */
+  .fb-sum, .fb-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .fb-sum li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fb-sum .moods { font-family: var(--display); font-size: 1.25rem; white-space: nowrap; }
+  .fb-h { font-size: 1.05rem; margin: 6px 0 0; }
+  .fb-log li { background: rgba(42, 30, 18, .06); border-radius: 10px; padding: .55em .8em; display: flex; flex-direction: column; gap: 2px; }
+  .fb-log .said { font-size: 1.05rem; overflow-wrap: anywhere; }
+  .fb-log .meta { color: var(--ink-soft); font-size: .88rem; }
+  .fb-log .mine { background: rgba(42, 30, 18, .12); border-radius: 6px; padding: 0 .4em; }
+  .fb-empty { color: var(--ink-soft); }
   .reset-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border-top: 1px solid rgba(42, 30, 18, .12); padding-top: 12px; }
   #reset.armed { background: #B3261E; border-color: #B3261E; color: #fff; }
 </style>
@@ -90,6 +100,14 @@
       <button class="btn-quiet" id="reset" type="button">صفّر الأرقام</button>
       <p class="tip" id="reset-msg" role="status"></p>
     </div>
+  </section>
+
+  <section class="card stats" id="fb-card" aria-labelledby="fb-title" hidden>
+    <h2 id="fb-title">رأي اللاعبين</h2>
+    <p class="since">يطلع لكل لاعب في جواله بعد ما تخلص اللعبة: ضغطة وحدة، وكلمة لو حب.</p>
+    <ul class="fb-sum" id="fb-sum"></ul>
+    <h3 class="fb-h">آخر الآراء</h3>
+    <ol class="fb-log" id="fb-log"></ol>
   </section>
 </main>
 <script>
@@ -207,9 +225,44 @@
       : '';
     $('#stats-note').hidden = false;
     $('#reset-row').hidden = false;
+    showFeedback(s);
     $('#refresh').textContent = 'حدّث';
   }
   $('#refresh').onclick = loadStats;
+
+  // ----- رأي اللاعبين -----
+  const MOOD = { love: '🔥', good: '🙂', meh: '😐' };
+  function showFeedback(s) {
+    const fb = s.feedback || { counts: {}, log: [] };
+    const titles = s.titles || {};
+    const name = (key) => (titles[key.replace(/-trial$/, '')] || key) + (key.endsWith('-trial') ? ' · التجربة المجانية' : '');
+    // Counts per game: "kaddab:love" -> { kaddab: { love: n } }
+    const byGame = {};
+    for (const [k, n] of Object.entries(fb.counts)) {
+      const [game, mood] = k.split(':');
+      (byGame[game] = byGame[game] || { love: 0, good: 0, meh: 0 })[mood] = n;
+    }
+    const rows = Object.entries(byGame).sort((a, b) => a[0].localeCompare(b[0]));
+    $('#fb-sum').replaceChildren(...(rows.length
+      ? rows.map(([game, m]) => {
+          const li = el('li');
+          li.append(el('span', null, name(game)), el('span', 'moods', `🔥 ${fmt(m.love)}  🙂 ${fmt(m.good)}  😐 ${fmt(m.meh)}`));
+          return li;
+        })
+      : [el('li', 'fb-empty', 'ما وصل أي تقييم للحين.')]));
+    $('#fb-log').replaceChildren(...(fb.log.length
+      ? fb.log.slice(0, 30).map((e) => {
+          const li = el('li');
+          // Players' words are shown as plain text, never as page code
+          li.append(el('span', 'said', e.type === 'text' ? `💬 «${e.text}»` : `${MOOD[e.mood] || ''} ${name(e.game + (e.trial ? '-trial' : ''))}`));
+          const meta = el('span', 'meta', `${e.type === 'text' ? `${MOOD[e.mood] || ''} ${name(e.game + (e.trial ? '-trial' : ''))} · ` : ''}${ago(s.now - e.at)}`);
+          if (e.mine) meta.append(' · ', el('span', 'mine', 'تجربتك، ما تنحسب'));
+          li.append(meta);
+          return li;
+        })
+      : [el('li', 'fb-empty', 'لا شي للحين.')]));
+    $('#fb-card').hidden = false;
+  }
 
   // Reset takes two taps, so a slip of the finger can't wipe the numbers
   let armTimer = null;

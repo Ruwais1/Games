@@ -27,11 +27,18 @@ const STORE_URL = env('UPSTASH_REDIS_REST_URL').trim().replace(/\/+$/, '');
 const STORE_TOKEN = env('UPSTASH_REDIS_REST_TOKEN').trim();
 const saved = !!(STORE_URL && STORE_TOKEN && typeof fetch === 'function');
 const KEY = 'kaddab:stats'; // one hash: a field per step, plus _since and _last
+// Player feedback at the end of a game
+const MOODS = ['love', 'good', 'meh'];
+const FB_KEY = 'kaddab:feedback'; // hash: "game:mood" or "game-trial:mood" -> count
+const FB_LOG = 'kaddab:feedback-log'; // list of entries as JSON, newest first
+const FB_KEEP = 200;
 
 const startedAt = Date.now();
 let since = startedAt; // counting since: the server start, or the last reset
 const counts = Object.fromEntries(STEPS.map(([k]) => [k, 0]));
 let lastAt = null;
+let fbCounts = {};
+let fbLog = [];
 
 // Several commands in one request to Upstash's REST API; returns their results in order
 async function store(commands) {
@@ -69,6 +76,37 @@ function count(key, detail) {
   if (saved) store([['HINCRBY', KEY, key, 1], ['HSET', KEY, '_last', lastAt]]).catch(report);
 }
 
+// ----- Feedback -----
+// rate: one tap on a mood. comment: the optional words after it.
+// The owner's own screen goes into the list (marked mine), so he can see a test arrive,
+// but never into the counts.
+const fbField = (e) => `${e.game}${e.trial ? '-trial' : ''}:${e.mood}`;
+function remember(entry) {
+  const e = { at: Date.now(), ...entry };
+  fbLog.unshift(e);
+  if (fbLog.length > FB_KEEP) fbLog.length = FB_KEEP;
+  return [['LPUSH', FB_LOG, JSON.stringify(e)], ['LTRIM', FB_LOG, 0, FB_KEEP - 1]];
+}
+function rate(e) {
+  if (!MOODS.includes(e.mood)) return;
+  const cmds = remember({ type: 'mood', ...e });
+  console.log(`[stat] feedback ${fbField(e)}${e.mine ? ' (owner)' : ''}`);
+  if (!e.mine) {
+    fbCounts[fbField(e)] = (fbCounts[fbField(e)] || 0) + 1;
+    cmds.push(['HINCRBY', FB_KEY, fbField(e), 1]);
+  }
+  if (saved) store(cmds).catch(report);
+}
+function comment(e) {
+  const cmds = remember({ type: 'text', ...e });
+  console.log(`[stat] comment ${e.game}${e.mine ? ' (owner)' : ''}`);
+  if (saved) store(cmds).catch(report);
+}
+const parseLog = (list) =>
+  (Array.isArray(list) ? list : [])
+    .map((x) => { try { return JSON.parse(x); } catch (e) { return null; } })
+    .filter(Boolean);
+
 function fromMemory() {
   return {
     saved: false,
@@ -76,6 +114,7 @@ function fromMemory() {
     lastAt,
     now: Date.now(),
     steps: STEPS.map(([key, label]) => ({ key, label, value: counts[key] })),
+    feedback: { counts: { ...fbCounts }, log: fbLog.slice(0, 50) },
   };
 }
 
@@ -84,16 +123,22 @@ function fromMemory() {
 async function snapshot() {
   if (!saved) return fromMemory();
   try {
-    const [raw] = await store([['HGETALL', KEY]]);
-    const h = {};
-    if (Array.isArray(raw)) for (let i = 0; i + 1 < raw.length; i += 2) h[raw[i]] = raw[i + 1];
-    else Object.assign(h, raw || {});
+    const [raw, fbRaw, log] = await store([['HGETALL', KEY], ['HGETALL', FB_KEY], ['LRANGE', FB_LOG, 0, 49]]);
+    const hash = (r) => {
+      const h = {};
+      if (Array.isArray(r)) for (let i = 0; i + 1 < r.length; i += 2) h[r[i]] = r[i + 1];
+      else Object.assign(h, r || {});
+      return h;
+    };
+    const h = hash(raw);
+    const fb = Object.fromEntries(Object.entries(hash(fbRaw)).map(([k, v]) => [k, Number(v) || 0]));
     return {
       saved: true,
       startedAt: Number(h._since) || startedAt,
       lastAt: Number(h._last) || null,
       now: Date.now(),
       steps: STEPS.map(([key, label]) => ({ key, label, value: Number(h[key]) || 0 })),
+      feedback: { counts: fb, log: parseLog(log) },
     };
   } catch (e) {
     report(e);
@@ -105,9 +150,11 @@ async function snapshot() {
 async function reset() {
   for (const k of Object.keys(counts)) counts[k] = 0;
   lastAt = null;
+  fbCounts = {};
+  fbLog = [];
   since = Date.now();
   console.log('[stat] reset');
-  if (saved) await store([['DEL', KEY], ['HSET', KEY, '_since', since]]);
+  if (saved) await store([['DEL', KEY], ['DEL', FB_KEY], ['DEL', FB_LOG], ['HSET', KEY, '_since', since]]);
 }
 
-module.exports = { count, snapshot, reset, saved, ready };
+module.exports = { count, snapshot, reset, rate, comment, MOODS, saved, ready };

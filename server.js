@@ -57,13 +57,14 @@ app.post('/admin/code', adminBody, adminOnly, (req, res) => {
 });
 
 // The numbers for the dashboard
-app.post('/admin/stats', adminBody, adminOnly, async (req, res) => res.json(await stats.snapshot()));
+const gameTitles = () => Object.fromEntries(Object.values(GAMES).map((g) => [g.key, g.title]));
+app.post('/admin/stats', adminBody, adminOnly, async (req, res) => res.json({ ...(await stats.snapshot()), titles: gameTitles() }));
 
 // Start the numbers from zero (the owner's tests, or a clean start on launch day)
 app.post('/admin/stats/reset', adminBody, adminOnly, async (req, res) => {
   try {
     await stats.reset();
-    res.json(await stats.snapshot());
+    res.json({ ...(await stats.snapshot()), titles: gameTitles() });
   } catch (e) {
     res.status(502).json({ error: 'ما قدرنا نصفّر الأرقام في قاعدة البيانات. جرّب مرة ثانية.' });
   }
@@ -159,7 +160,31 @@ const session = {
   codePending: false, // the screen said it is about to send a saved code
   owner: false, // the owner's own screen (logged in to /admin on this browser): test bots allowed
   screenCounted: false, // this screen went into the dashboard once
+  gameNo: 0, // counts the games played on this screen
+  lastGame: null, // the game that just ended, for the players' one-tap rating
 };
+
+// Players can rate a game for 20 minutes after it ends, once each
+const FEEDBACK_WINDOW = 20 * 60 * 1000;
+function noteGameEnd() {
+  if (!game || game.phase !== 'final' || (session.lastGame && session.lastGame.no === session.gameNo)) return;
+  session.lastGame = {
+    no: session.gameNo,
+    id: crypto.randomBytes(4).toString('hex'),
+    key: session.selected,
+    title: GAMES[session.selected].title,
+    trial: session.trialRunning,
+    at: Date.now(),
+    players: new Set([...session.players.values()].filter((p) => !p.bot).map((p) => p.id)),
+    moods: new Map(),
+    texts: new Set(),
+  };
+}
+function feedbackFor(p) {
+  const lg = session.lastGame;
+  if (!lg || !lg.players.has(p.id) || Date.now() - lg.at > FEEDBACK_WINDOW) return null;
+  return { id: lg.id, game: lg.title, rated: lg.moods.has(p.id), texted: lg.texts.has(p.id) };
+}
 
 // Dashboard counts for this room. The owner's own screen doesn't count: those are tests, not customers.
 const track = (key) => {
@@ -257,12 +282,13 @@ function addBot() {
 }
 
 function broadcast() {
+  noteGameEnd();
   const s = snapshot();
   io.to(hostsRoom).emit('state', s);
   lastSeen = Date.now();
   for (const p of session.players.values()) {
     if (!p.socketId) continue;
-    const me = { id: p.id, name: p.name, score: p.score, g: game ? game.meView(p) : null };
+    const me = { id: p.id, name: p.name, score: p.score, g: game ? game.meView(p) : null, fb: feedbackFor(p) };
     io.to(p.socketId).emit('state', { ...s, me });
   }
   driveBots();
@@ -276,6 +302,8 @@ function startGame(extra = {}) {
     p.score = 0;
     p.botKey = null;
   }
+  session.gameNo++;
+  session.lastGame = null; // a new game closes the rating of the last one
   game = def.create(ctx, { ...session.settings[def.key], ...extra });
   session.stage = 'playing';
   session.trialRunning = !!extra.trial;
@@ -434,6 +462,31 @@ function attach(socket) {
     const p = me();
     if (!p || !game || !data || typeof data.type !== 'string') return reply({ error: 'ما فيه لعبة شغالة.' });
     game.action(p, data, reply);
+  });
+
+  // ----- رأي اللاعبين: one mood per player per game, then optional words -----
+  socket.on('player:feedback', (data, cb) => {
+    const reply = ack(cb);
+    const p = me();
+    const lg = session.lastGame;
+    if (!p || !lg || !data || data.id !== lg.id || !feedbackFor(p)) return reply({ error: 'انتهى وقت التقييم.' });
+    const base = { game: lg.key, trial: lg.trial, mine: session.owner };
+    if (typeof data.mood === 'string') {
+      if (!stats.MOODS.includes(data.mood)) return reply({ error: 'اختر وحدة من الثلاث.' });
+      if (!lg.moods.has(p.id)) {
+        lg.moods.set(p.id, data.mood);
+        stats.rate({ ...base, mood: data.mood });
+      }
+    } else {
+      const text = cleanText(data.text, 200);
+      if (!text) return reply({ error: 'اكتب شي قبل.' });
+      if (lg.moods.has(p.id) && !lg.texts.has(p.id)) {
+        lg.texts.add(p.id);
+        stats.comment({ ...base, mood: lg.moods.get(p.id), text });
+      }
+    }
+    reply({ ok: true });
+    broadcast();
   });
 
   socket.on('disconnect', () => {
