@@ -29,6 +29,7 @@ const saved = !!(STORE_URL && STORE_TOKEN && typeof fetch === 'function');
 const KEY = 'kaddab:stats'; // one hash: a field per step, plus _since and _last
 
 const startedAt = Date.now();
+let since = startedAt; // counting since: the server start, or the last reset
 const counts = Object.fromEntries(STEPS.map(([k]) => [k, 0]));
 let lastAt = null;
 
@@ -71,7 +72,7 @@ function count(key, detail) {
 function fromMemory() {
   return {
     saved: false,
-    startedAt,
+    startedAt: since,
     lastAt,
     now: Date.now(),
     steps: STEPS.map(([key, label]) => ({ key, label, value: counts[key] })),
@@ -100,4 +101,13 @@ async function snapshot() {
   }
 }
 
-module.exports = { count, snapshot, saved, ready };
+// Start the numbers from zero, e.g. after the owner's own tests. Throws if the database refuses.
+async function reset() {
+  for (const k of Object.keys(counts)) counts[k] = 0;
+  lastAt = null;
+  since = Date.now();
+  console.log('[stat] reset');
+  if (saved) await store([['DEL', KEY], ['HSET', KEY, '_since', since]]);
+}
+
+module.exports = { count, snapshot, reset, saved, ready };

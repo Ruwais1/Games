@@ -48,6 +48,8 @@
   .funnel li.owner .bar i { background: var(--ink-soft); }
   .rate { font-weight: 600; }
   .muted-ink { color: var(--ink-soft); }
+  .reset-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border-top: 1px solid rgba(42, 30, 18, .12); padding-top: 12px; }
+  #reset.armed { background: #B3261E; border-color: #B3261E; color: #fff; }
 </style>
 </head>
 <body>
@@ -84,6 +86,10 @@
     <ol class="funnel" id="funnel"></ol>
     <p class="rate" id="rate"></p>
     <p class="tip muted-ink" id="stats-note" hidden></p>
+    <div class="reset-row" id="reset-row" hidden>
+      <button class="btn-quiet" id="reset" type="button">صفّر الأرقام</button>
+      <p class="tip" id="reset-msg" role="status"></p>
+    </div>
   </section>
 </main>
 <script>
@@ -168,38 +174,70 @@
   async function loadStats() {
     $('#refresh').disabled = true;
     try {
-      const s = await api('/admin/stats');
+      showStats(await api('/admin/stats'));
       $('#err').textContent = '';
-      $('#since').textContent = (s.saved ? `نعدّ من أول تشغيل ${ago(s.now - s.startedAt)}` : `السيرفر اشتغل ${ago(s.now - s.startedAt)}`) +
-        (s.lastAt ? ` · آخر حركة ${ago(s.now - s.lastAt)}` : ' · ما صارت أي حركة للحين');
-      $('#stats-note').textContent = s.saved
-        ? '✓ الأرقام محفوظة، وما تتصفّر لو نام السيرفر أو تحدّث. وتجاربك من جهازك ما تنحسب.'
-        : s.storeError
-          ? 'ما قدرنا نوصل لقاعدة البيانات، فهذي أرقام الذاكرة بس. شيّك على رابطها ومفتاحها في Render.'
-          : 'الأرقام تبدأ من صفر كل ما يعيد السيرفر التشغيل، يعني مع كل تحديث أو إذا نام. وتجاربك من جهازك ما تنحسب.';
-      const top = Math.max(1, ...s.steps.map((x) => x.value));
-      $('#funnel').replaceChildren(...s.steps.map((x) => {
-        const li = el('li', x.key === 'code_made' ? 'owner' : null);
-        const bar = el('span', 'bar');
-        const fill = el('i');
-        fill.style.width = `${(x.value / top) * 100}%`;
-        bar.append(fill);
-        li.append(el('span', null, x.label), el('span', 'num', fmt(x.value)), bar);
-        return li;
-      }));
-      const v = Object.fromEntries(s.steps.map((x) => [x.key, x.value]));
-      $('#rate').textContent = v.paywall_seen
-        ? `${fmt(v.unlocked_new)} من ${fmt(v.paywall_seen)} وصلوا للقفل، فتحوا برمز جديد.`
-        : '';
-      $('#stats-note').hidden = false;
-      $('#refresh').textContent = 'حدّث';
     } catch (err) {
       $('#err').textContent = err.message;
     } finally {
       $('#refresh').disabled = false;
     }
   }
+
+  function showStats(s) {
+    $('#since').textContent = `بدأ العدّ ${ago(s.now - s.startedAt)}` +
+      (s.lastAt ? ` · آخر حركة ${ago(s.now - s.lastAt)}` : ' · ما صارت أي حركة للحين');
+    $('#stats-note').textContent = s.saved
+      ? '✓ الأرقام محفوظة، وما تتصفّر لو نام السيرفر أو تحدّث. وتجاربك من جهازك ما تنحسب.'
+      : s.storeError
+        ? 'ما قدرنا نوصل لقاعدة البيانات، فهذي أرقام الذاكرة بس. شيّك على رابطها ومفتاحها في Render.'
+        : 'الأرقام تبدأ من صفر كل ما يعيد السيرفر التشغيل، يعني مع كل تحديث أو إذا نام. وتجاربك من جهازك ما تنحسب.';
+    const top = Math.max(1, ...s.steps.map((x) => x.value));
+    $('#funnel').replaceChildren(...s.steps.map((x) => {
+      const li = el('li', x.key === 'code_made' ? 'owner' : null);
+      const bar = el('span', 'bar');
+      const fill = el('i');
+      fill.style.width = `${(x.value / top) * 100}%`;
+      bar.append(fill);
+      li.append(el('span', null, x.label), el('span', 'num', fmt(x.value)), bar);
+      return li;
+    }));
+    const v = Object.fromEntries(s.steps.map((x) => [x.key, x.value]));
+    $('#rate').textContent = v.paywall_seen
+      ? `${fmt(v.unlocked_new)} من ${fmt(v.paywall_seen)} وصلوا للقفل، فتحوا برمز جديد.`
+      : '';
+    $('#stats-note').hidden = false;
+    $('#reset-row').hidden = false;
+    $('#refresh').textContent = 'حدّث';
+  }
   $('#refresh').onclick = loadStats;
+
+  // Reset takes two taps, so a slip of the finger can't wipe the numbers
+  let armTimer = null;
+  const disarm = () => {
+    clearTimeout(armTimer);
+    $('#reset').classList.remove('armed');
+    $('#reset').textContent = 'صفّر الأرقام';
+  };
+  $('#reset').onclick = async () => {
+    const btn = $('#reset');
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      btn.textContent = 'متأكد؟ اضغط مرة ثانية للتصفير';
+      $('#reset-msg').textContent = 'كل الأرقام بترجع صفر، وما ترجع.';
+      armTimer = setTimeout(() => { disarm(); $('#reset-msg').textContent = ''; }, 5000);
+      return;
+    }
+    disarm();
+    btn.disabled = true;
+    try {
+      showStats(await api('/admin/stats/reset'));
+      $('#reset-msg').textContent = '✓ تصفّرت الأرقام، والعدّ بدأ من جديد.';
+    } catch (err) {
+      $('#reset-msg').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
   if ($('#password').value) loadStats();
 </script>
 </body>

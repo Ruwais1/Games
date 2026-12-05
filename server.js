@@ -59,6 +59,16 @@ app.post('/admin/code', adminBody, adminOnly, (req, res) => {
 // The numbers for the dashboard
 app.post('/admin/stats', adminBody, adminOnly, async (req, res) => res.json(await stats.snapshot()));
 
+// Start the numbers from zero (the owner's tests, or a clean start on launch day)
+app.post('/admin/stats/reset', adminBody, adminOnly, async (req, res) => {
+  try {
+    await stats.reset();
+    res.json(await stats.snapshot());
+  } catch (e) {
+    res.status(502).json({ error: 'ما قدرنا نصفّر الأرقام في قاعدة البيانات. جرّب مرة ثانية.' });
+  }
+});
+
 // The visitor's address behind Render's proxy, for limiting wrong code tries
 function clientIp(socket) {
   const fwd = socket.handshake.headers['x-forwarded-for'];
