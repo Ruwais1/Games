@@ -57,4 +57,13 @@ function createClock(onTimeout) {
   return clock;
 }
 
-module.exports = { normalize, shuffle, pick, cleanText, ar, options, seconds, createClock };
+// Read a server setting even if its name was typed with other letter case, spaces or a moved underscore:
+// on a phone in Arabic mode the underscore jumps around while typing, so ADMINPASSWORD works too
+function env(name) {
+  if (process.env[name] != null) return process.env[name];
+  const key = (k) => k.replace(/[^a-z]/gi, '').toUpperCase();
+  const found = Object.keys(process.env).find((k) => key(k) === key(name));
+  return found ? process.env[found] : '';
+}
+
+module.exports = { normalize, shuffle, pick, cleanText, ar, options, seconds, createClock, env };

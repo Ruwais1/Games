@@ -8,22 +8,25 @@
 //   ADMIN_PASSWORD  password for the /admin page that makes new codes.
 //   PAY_CONTACT     what buyers see on the locked screen, e.g. a WhatsApp number.
 //   BLOCKED_CODES   codes to switch off (a code that leaked), separated by commas.
+//   PRICE           the price in riyals shown on the screen (10 if not set).
+//   NEXT_PRICE      the price after the launch offer (15 if not set). Set it to 0 to end the offer.
 const crypto = require('crypto');
-
-// Read a setting even if its name was typed with other letter case, spaces or a moved underscore:
-// on a phone in Arabic mode the underscore jumps around while typing, so ADMINPASSWORD works too
-function env(name) {
-  if (process.env[name] != null) return process.env[name];
-  const key = (k) => k.replace(/[^a-z]/gi, '').toUpperCase();
-  const found = Object.keys(process.env).find((k) => key(k) === key(name));
-  return found ? process.env[found] : '';
-}
+const { env } = require('./util');
 
 const SECRET = env('UNLOCK_SECRET');
 // Spaces around a value pasted into Render's settings are a common slip, so ignore them
 const ADMIN_PASSWORD = env('ADMIN_PASSWORD').trim();
 const CONTACT = env('PAY_CONTACT').trim();
 const PAID_GAMES = new Set(['kaddab']); // each host device gets one free game of these
+
+// Price shown on the screen. While NEXT_PRICE is higher, it shows as a launch offer.
+const num = (v, d) => {
+  const n = Number(String(v).replace(/[٠-٩]/g, (x) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).trim());
+  return String(v).trim() !== '' && Number.isFinite(n) && n >= 0 ? n : d;
+};
+const PRICE = num(env('PRICE'), 10);
+const NEXT_PRICE = num(env('NEXT_PRICE'), 15);
+const price = PRICE > 0 ? { now: PRICE, later: NEXT_PRICE > PRICE ? NEXT_PRICE : null } : null;
 
 // 32 letters and digits without 0, O, 1 and I, so a code read out loud can't be mistyped
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -52,7 +55,8 @@ const format = (raw) => raw.match(/.{1,4}/g).join('-');
 function buyLink(contact) {
   const d = contact.replace(/[٠-٩]/g, (x) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).replace(/\D/g, '');
   const m = d.match(/^(?:00966|966|0)?(5\d{8})$/);
-  return m ? `https://wa.me/966${m[1]}?text=${encodeURIComponent('هلا، أبي رمز فتح الكذّاب')}` : null;
+  const text = price ? `هلا، أبي رمز فتح الكذّاب (${price.now.toLocaleString('ar-SA')} ريال)` : 'هلا، أبي رمز فتح الكذّاب';
+  return m ? `https://wa.me/966${m[1]}?text=${encodeURIComponent(text)}` : null;
 }
 const BLOCKED = new Set(env('BLOCKED_CODES').split(',').map(clean).filter(Boolean));
 
@@ -104,6 +108,7 @@ module.exports = {
   adminReady: () => !!SECRET && !!ADMIN_PASSWORD,
   isPaid: (game) => !!SECRET && PAID_GAMES.has(game),
   contact: CONTACT,
+  price,
   buyLink: buyLink(CONTACT),
   makeCode,
   checkCode,

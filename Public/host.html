@@ -84,6 +84,11 @@
   .paywall-note { margin: 1rem 0 0; color: var(--mist); font-size: clamp(1rem, 1.35vw, 1.3rem); }
   .unlock { margin-top: 1.2rem; max-width: 600px; display: flex; flex-direction: column; gap: .5rem; }
   .have-code { margin-top: .8rem; }
+  /* Launch offer tag */
+  .offer {
+    display: inline-block; margin: .8rem 0 0; padding: .35em .9em; border-radius: 999px;
+    background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: clamp(1rem, 1.35vw, 1.3rem);
+  }
   .unlock-title { font-family: var(--display); font-size: clamp(1.6rem, 2.4vw, 2.3rem); line-height: 1.3; color: var(--accent); margin: 0; }
   .unlock p { margin: 0; font-size: clamp(1rem, 1.35vw, 1.3rem); }
   .unlock-contact { font-weight: 600; }
@@ -249,10 +254,11 @@
           <p class="count" id="lobby-count"></p>
         </div>
         <p class="paywall-note" id="paywall-note" hidden></p>
+        <p class="offer" id="offer" hidden></p>
         <button class="btn-quiet have-code" id="have-code" type="button" hidden>عندك رمز، أو تبي تشتري على طول؟</button>
         <form class="unlock" id="unlock" hidden>
           <h2 class="unlock-title" id="unlock-title">الكذّاب يحتاج رمز فتح</h2>
-          <p>تدفع مرة وحدة، والجهاز يتذكر الرمز.</p>
+          <p id="unlock-price">تدفع مرة وحدة، والجهاز يتذكر الرمز.</p>
           <p class="unlock-contact" id="unlock-contact" hidden></p>
           <div class="buy" id="buy" hidden>
             <img id="buy-qr" alt="باركود الشراء بالواتساب">
@@ -913,7 +919,15 @@
       note.hidden = !paid || locked;
       const gifts = S.games.filter((g) => !g.locked).length - 1;
       if (paid && pw.unlocked) note.textContent = `✓ ${game.title} مفتوح على هالجهاز${gifts > 2 ? `، ومعه ${fmt(gifts)} ألعاب هدية` : ''}.`;
+      else if (paid && pw.price) note.textContent = `🎁 أول لعبة علينا: ${fmt(pw.trialRounds)} جولات تجريبية، واللعبة كاملة بـ${fmt(pw.price.now)} ريال تدفعها مرة وحدة.`;
       else if (paid) note.textContent = `🎁 أول لعبة علينا: ${fmt(pw.trialRounds)} جولات تجريبية، والأسئلة كلها برمز فتح.`;
+      // Price: launch offer tag while a later price is set, and the price in the code box
+      const price = paid && !pw.unlocked ? pw.price : null;
+      $('#offer').hidden = !(price && price.later);
+      if (price && price.later) $('#offer').textContent = `🏷️ سعر الافتتاح: ${fmt(price.now)} ريال، وبعدها بيصير ${fmt(price.later)}`;
+      $('#unlock-price').textContent = price
+        ? `بـ${fmt(price.now)} ريال تدفعها مرة وحدة، والجهاز يتذكر الرمز.`
+        : 'تدفع مرة وحدة، والجهاز يتذكر الرمز.';
       $('#unlock').hidden = !showCode;
       $('#unlock-contact').hidden = !(showCode && pw.contact);
       if (showCode && pw.contact) $('#unlock-contact').textContent = `للشراء: ${pw.contact}`;

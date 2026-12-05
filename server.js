@@ -57,7 +57,7 @@ app.post('/admin/code', adminBody, adminOnly, (req, res) => {
 });
 
 // The numbers for the dashboard
-app.post('/admin/stats', adminBody, adminOnly, (req, res) => res.json(stats.snapshot()));
+app.post('/admin/stats', adminBody, adminOnly, async (req, res) => res.json(await stats.snapshot()));
 
 // The visitor's address behind Render's proxy, for limiting wrong code tries
 function clientIp(socket) {
@@ -148,6 +148,12 @@ const session = {
   lockCounted: false, // this screen's first sight of the lock went into the dashboard
   codePending: false, // the screen said it is about to send a saved code
   owner: false, // the owner's own screen (logged in to /admin on this browser): test bots allowed
+  screenCounted: false, // this screen went into the dashboard once
+};
+
+// Dashboard counts for this room. The owner's own screen doesn't count: those are tests, not customers.
+const track = (key) => {
+  if (!session.owner) stats.count(key, 'room=' + code);
 };
 const tokens = new Map(); // رمز سري محفوظ في الجوال -> playerId
 let game = null; // اللعبة الشغالة الحين
@@ -171,7 +177,7 @@ function noteLock() {
   if (session.lockCounted || session.stage !== 'lobby' || session.unlocked || !session.trialUsed) return;
   if (!access.isPaid(session.selected)) return;
   session.lockCounted = true;
-  stats.count('paywall_seen', 'room=' + code);
+  track('paywall_seen');
 }
 
 function snapshot() {
@@ -190,6 +196,7 @@ function snapshot() {
       trial: !session.trialUsed,
       trialRounds: GAMES.kaddab.trialRounds,
       contact: access.contact,
+      price: access.price,
       buy: !!access.buyLink,
     };
   }
@@ -292,6 +299,10 @@ function attach(socket) {
         else access.adminTries.fail(ip);
       }
     }
+    if (!session.screenCounted) {
+      session.screenCounted = true;
+      track('screen_opened');
+    }
     socket.emit('state', snapshot());
   });
 
@@ -315,7 +326,7 @@ function attach(socket) {
     }
     session.unlocked = true;
     // A saved code coming back is a buyer playing again: the best sign the game is worth it
-    stats.count(saved ? 'unlocked_saved' : 'unlocked_new', 'room=' + code);
+    track(saved ? 'unlocked_saved' : 'unlocked_new');
     reply({ ok: true, code: valid });
     broadcast();
   });
@@ -353,10 +364,10 @@ function attach(socket) {
     if (access.isPaid(session.selected) && !session.unlocked) {
       if (session.trialUsed) return; // locked: the screen shows the code box instead
       session.trialUsed = true; // the free game starts now: the fixed sample questions
-      stats.count('trial_started', 'room=' + code);
+      track('trial_started');
       return startGame({ trial: true });
     }
-    if (access.isPaid(session.selected)) stats.count('paid_game_started', 'room=' + code);
+    if (access.isPaid(session.selected)) track('paid_game_started');
     startGame();
   });
 
@@ -364,7 +375,7 @@ function attach(socket) {
     if (!isHost() || !game || typeof type !== 'string') return;
     const before = game.phase;
     game.hostAction(type);
-    if (session.trialRunning && before !== 'final' && game && game.phase === 'final') stats.count('trial_finished', 'room=' + code);
+    if (session.trialRunning && before !== 'final' && game && game.phase === 'final') track('trial_finished');
   });
 
   socket.on('host:end', () => {
@@ -392,7 +403,7 @@ function attach(socket) {
       p = { id: crypto.randomBytes(6).toString('hex'), name, score: 0, connected: true, socketId: socket.id };
       session.players.set(p.id, p);
       tokens.set(token, p.id);
-      stats.count('player_joined', 'room=' + code);
+      track('player_joined');
     } else {
       if (session.stage === 'lobby' && name !== p.name) {
         if (nameTaken) return reply({ error: 'الاسم مأخوذ، اختر غيره.' });
@@ -437,7 +448,6 @@ io.on('connection', (socket) => {
     if (!room) {
       room = createRoom(newCode());
       rooms.set(room.code, room);
-      stats.count('screen_opened', 'room=' + room.code);
     }
     socket.data.room = room.code;
     room.attach(socket);
@@ -469,6 +479,8 @@ server.listen(PORT, () => {
   // Shows up in Render's logs: which payment settings the server found (never their values)
   if (!access.enabled()) console.log('  الدفع: مو مفعّل، كل الألعاب مجانية');
   else console.log(`  الدفع: مفعّل. كلمة مرور صفحة الأدمن: ${access.adminReady() ? 'موجودة' : 'ناقصة'}`);
+  if (!stats.saved) console.log('  الأرقام: في الذاكرة بس، تتصفّر مع كل تشغيل');
+  else stats.ready.then((ok) => console.log(`  الأرقام: ${ok ? 'محفوظة في قاعدة البيانات' : 'قاعدة البيانات ما ردّت، شيّك على رابطها ومفتاحها'}`));
   console.log(`  الشاشة:   http://localhost:${PORT}/host`);
   if (ip) console.log(`  الجوالات: http://${ip}:${PORT}/  (لازم نفس الواي فاي)`);
 });

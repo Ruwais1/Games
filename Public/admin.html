@@ -83,7 +83,7 @@
     <p class="since" id="since"></p>
     <ol class="funnel" id="funnel"></ol>
     <p class="rate" id="rate"></p>
-    <p class="tip muted-ink" id="stats-note" hidden>الأرقام تبدأ من صفر كل ما يعيد السيرفر التشغيل، يعني مع كل تحديث أو إذا نام. وكل حركة تنكتب بعد في سجل Render.</p>
+    <p class="tip muted-ink" id="stats-note" hidden></p>
   </section>
 </main>
 <script>
@@ -170,8 +170,13 @@
     try {
       const s = await api('/admin/stats');
       $('#err').textContent = '';
-      $('#since').textContent = `السيرفر اشتغل ${ago(s.now - s.startedAt)}` +
+      $('#since').textContent = (s.saved ? `نعدّ من أول تشغيل ${ago(s.now - s.startedAt)}` : `السيرفر اشتغل ${ago(s.now - s.startedAt)}`) +
         (s.lastAt ? ` · آخر حركة ${ago(s.now - s.lastAt)}` : ' · ما صارت أي حركة للحين');
+      $('#stats-note').textContent = s.saved
+        ? '✓ الأرقام محفوظة، وما تتصفّر لو نام السيرفر أو تحدّث. وتجاربك من جهازك ما تنحسب.'
+        : s.storeError
+          ? 'ما قدرنا نوصل لقاعدة البيانات، فهذي أرقام الذاكرة بس. شيّك على رابطها ومفتاحها في Render.'
+          : 'الأرقام تبدأ من صفر كل ما يعيد السيرفر التشغيل، يعني مع كل تحديث أو إذا نام. وتجاربك من جهازك ما تنحسب.';
       const top = Math.max(1, ...s.steps.map((x) => x.value));
       $('#funnel').replaceChildren(...s.steps.map((x) => {
         const li = el('li', x.key === 'code_made' ? 'owner' : null);
