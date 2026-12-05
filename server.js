@@ -70,10 +70,12 @@ app.post('/admin/stats/reset', adminBody, adminOnly, async (req, res) => {
   }
 });
 
-// The visitor's address behind Render's proxy, for limiting wrong code tries
+// The visitor's address behind Render's proxy, for limiting wrong code tries.
+// Take the last entry: Render's proxy adds it, while earlier entries come from the visitor
+// and can be faked to dodge the limit. Same rule as Express's 'trust proxy' 1 above.
 function clientIp(socket) {
-  const fwd = socket.handshake.headers['x-forwarded-for'];
-  return (fwd ? String(fwd).split(',')[0] : socket.handshake.address || '').trim();
+  const fwd = String(socket.handshake.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return fwd.length ? fwd[fwd.length - 1] : (socket.handshake.address || '').trim();
 }
 
 function lanAddress() {
