@@ -16,7 +16,7 @@ const STEPS = [
   ['trial_started', 'بدأوا اللعبة المجانية'],
   ['trial_finished', 'خلّصوها للنهاية'],
   ['paywall_seen', 'وصلوا للقفل'],
-  ['buy_qr_scanned', 'مسحوا باركود الشراء'],
+  ['buy_qr_scanned', 'فتحوا واتساب الشراء'], // the buy QR on the screen, or "أبيها" on a phone
   ['code_made', 'رموز طلّعتها'],
   ['unlocked_new', 'فتحوا برمز جديد'],
   ['unlocked_saved', 'رجعوا برمز محفوظ'],

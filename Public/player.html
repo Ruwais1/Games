@@ -407,9 +407,10 @@
       </div>
       <p class="muted cert-tip">وتقدر بعد تضغط مطوّل على الصورة وتحفظها.</p>
     </div>
-    <a class="card full-pack" id="full-pack" target="_blank" rel="noopener">
+    <!-- Liked it? Buy for your own gathering: goes through /buy, which counts it and opens WhatsApp to the seller -->
+    <a class="card full-pack" id="full-pack" href="/buy" target="_blank" rel="noopener" hidden>
       <b>عجبتكم؟</b>
-      <span>ألعاب وقضايا جديدة قريبًا بـ١٠ ريال</span>
+      <span id="full-pack-line">خذوها لجمعتكم الجاية</span>
       <span class="btn">أبيها 🙋</span>
     </a>
     <p class="muted">تبون تلعبون ثاني؟ ارجعوا للقائمة من الشاشة.</p>
@@ -667,8 +668,17 @@
     renderFeedback();
   };
 
+  // "أبيها": only while payments are on, the seller's WhatsApp is set, and this screen hasn't bought
+  function renderPack() {
+    const pw = S.paywall;
+    const showIt = !!(pw && pw.buy && !pw.unlocked);
+    $('#full-pack').hidden = !showIt;
+    if (showIt && pw.price) $('#full-pack-line').textContent = `خذوها لجمعتكم: الكذّاب كامل بـ${fmt(pw.price.now)} ريال، ومعه ألعاب ثانية هدية`;
+  }
+
   function render() {
     renderFeedback();
+    renderPack();
     const me = S.me;
     const playing = S.stage === 'playing';
     const gameKey = playing ? S.game : S.selected;
@@ -1353,9 +1363,6 @@
   $('#cert-save').onclick = saveCert;
 
   // Interest test: one tap opens WhatsApp with a ready-made message
-  const WHATSAPP = '966500000000';
-  const PACK_TEXT = 'أبي النسخة الكاملة من ألعاب السهرة 🎮';
-  $('#full-pack').href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(PACK_TEXT)}`;
   $('#cert-share').onclick = async () => {
     try {
       const blob = await (await fetch(certUrl)).blob();
