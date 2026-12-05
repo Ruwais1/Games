@@ -160,8 +160,8 @@
         <span>معي رمز الغرفة اللي على الشاشة.</span>
       </button>
     </div>
-    <p class="muted" id="join-hint">اكتب اسمك وادخل.</p>
-    <form id="join-form">
+    <p class="muted" id="join-hint" hidden>اكتب اسمك وادخل.</p>
+    <form id="join-form" hidden>
       <input type="text" id="room" inputmode="numeric" maxlength="4" placeholder="رمز الغرفة" aria-label="رمز الغرفة" hidden>
       <input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="اسمك" aria-label="اسمك">
       <button class="btn" type="submit">ادخل</button>
@@ -581,6 +581,8 @@
   // Room code from the QR link, or the last room this phone joined
   const urlRoom = new URLSearchParams(location.search).get('room');
   let roomCode = urlRoom || load('kd_room');
+  // Show the right first screen at once, before the connection is up (no flash of the name form)
+  if (!roomCode) showJoin();
 
   function enterRoom(code) {
     socket.emit('room:join', code, (res) => {
